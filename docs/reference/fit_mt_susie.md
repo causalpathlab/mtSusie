@@ -52,7 +52,7 @@ fit_mt_susie(
 
 - prior_var:
 
-  prior variance
+  prior variance; used only when `update_prior` is false
 
 - trait_prior:
 
@@ -76,7 +76,8 @@ fit_mt_susie(
 
 - update_prior:
 
-  update prior variance or not
+  choose each level's prior variance by empirical Bayes; 0 means the
+  level has no effect
 
 - update_trait_prior:
 
@@ -101,7 +102,8 @@ a list
 
 - prior.var:
 
-  `1 x L`: prior variance of each level's effect
+  `1 x L`: prior variance of each level's effect; 0 for a level with no
+  effect
 
 - trait.prior:
 

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">mtSusie</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -17,6 +17,7 @@
     <div id="navbar" class="collapse navbar-collapse ms-3">
       <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../articles/mtSusie.html">Get started</a></li>
 <li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+<li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
 <li class="nav-item"><a class="external-link nav-link" href="https://github.com/causalpathlab/mtSuSiE/" aria-label="GitHub"><span class="fa fab fa-github fa-lg"></span></a></li>
@@ -87,7 +88,7 @@
 
 
 <dt id="arg-prior-var">prior_var<a class="anchor" aria-label="anchor" href="#arg-prior-var"></a></dt>
-<dd><p>prior variance</p></dd>
+<dd><p>prior variance; used only when <code>update_prior</code> is false</p></dd>
 
 
 <dt id="arg-trait-prior">trait_prior<a class="anchor" aria-label="anchor" href="#arg-trait-prior"></a></dt>
@@ -111,7 +112,8 @@
 
 
 <dt id="arg-update-prior">update_prior<a class="anchor" aria-label="anchor" href="#arg-update-prior"></a></dt>
-<dd><p>update prior variance or not</p></dd>
+<dd><p>choose each level's prior variance by
+empirical Bayes; 0 means the level has no effect</p></dd>
 
 
 <dt id="arg-update-trait-prior">update_trait_prior<a class="anchor" aria-label="anchor" href="#arg-update-trait-prior"></a></dt>
@@ -132,7 +134,8 @@ sums to one minus the probability of no effect</p></dd>
 <dd><p><code>1 x m</code>: residual variance per trait</p></dd>
 
 <dt>prior.var</dt>
-<dd><p><code>1 x L</code>: prior variance of each level's effect</p></dd>
+<dd><p><code>1 x L</code>: prior variance of each level's effect; 0
+for a level with no effect</p></dd>
 
 <dt>trait.prior</dt>
 <dd><p>prior probability <code>q</code> that an effect acts on a trait

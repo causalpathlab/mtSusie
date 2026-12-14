@@ -75,7 +75,8 @@ mt_susie_inter(
 - prior.var:
 
   prior level variance, one value shared by all traits, so standardize
-  the columns of Y (default: 1e-2)
+  the columns of Y; used only when `update.prior = FALSE` (default:
+  1e-2)
 
 - output.full.stat:
 
@@ -87,7 +88,9 @@ mt_susie_inter(
 
 - update.prior:
 
-  update prior variance (default: TRUE)
+  choose each level's prior variance by empirical Bayes; a level whose
+  best prior variance is 0 has no effect: its `alpha.p` is 0 and it has
+  no credible set (default: TRUE)
 
 - trait.prior:
 
@@ -118,7 +121,8 @@ interaction with `W[, k]`.
 
 - prior.var:
 
-  `1 x L`: prior variance of each level's effect
+  `1 x L`: prior variance of each level's effect; 0 for a level with no
+  effect
 
 - trait.prior:
 

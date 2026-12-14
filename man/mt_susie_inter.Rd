@@ -47,13 +47,17 @@ mt_susie_inter(
 
 \item{min.pip.cutoff}{min PIP to report (default: 1/p)}
 
-\item{prior.var}{prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)}
+\item{prior.var}{prior level variance, one value shared by all traits, so
+standardize the columns of Y; used only when \code{update.prior = FALSE}
+(default: 1e-2)}
 
 \item{output.full.stat}{output every bit of the results (default: FALSE)}
 
 \item{local.residual}{calculate residual variance locally (default: FALSE)}
 
-\item{update.prior}{update prior variance (default: TRUE)}
+\item{update.prior}{choose each level's prior variance by empirical
+Bayes; a level whose best prior variance is 0 has no effect: its
+\code{alpha.p} is 0 and it has no credible set (default: TRUE)}
 
 \item{trait.prior}{prior probability \code{q} that an effect acts on a trait (default: 0.5)}
 
@@ -67,7 +71,8 @@ interaction with \code{W[, k]}.
 sums to one minus the probability of no effect}
 \item{alpha.m}{\verb{L x m}: probability that level l acts on trait t}
 \item{resid.var}{\verb{1 x m}: residual variance per trait}
-\item{prior.var}{\verb{1 x L}: prior variance of each level's effect}
+\item{prior.var}{\verb{1 x L}: prior variance of each level's effect; 0
+for a level with no effect}
 \item{trait.prior}{prior probability \code{q} that an effect acts on a trait}
 \item{null.prior}{prior probability that a level carries no effect}
 \item{n, m, p, L}{numbers of samples, traits, variants and levels}

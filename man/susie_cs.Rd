@@ -37,13 +37,17 @@ susie_cs(
 
 \item{min.pip.cutoff}{min PIP to report (default: 1/p)}
 
-\item{prior.var}{prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)}
+\item{prior.var}{prior level variance, one value shared by all traits, so
+standardize the columns of Y; used only when \code{update.prior = FALSE}
+(default: 1e-2)}
 
 \item{output.full.stat}{output every bit of the results (default: FALSE)}
 
 \item{local.residual}{calculate residual variance locally (default: FALSE)}
 
-\item{update.prior}{update prior variance (default: TRUE)}
+\item{update.prior}{choose each level's prior variance by empirical
+Bayes; a level whose best prior variance is 0 has no effect: its
+\code{alpha.p} is 0 and it has no credible set (default: TRUE)}
 
 \item{null.prior}{prior probability that a level carries no effect (default: 0, classic SuSiE)}
 }

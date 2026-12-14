@@ -11,10 +11,14 @@
 #' @param tol tolerance level check convergence (default: 1e-8)
 #' @param coverage targeted PIP coverage per each level (default: 0.9)
 #' @param min.pip.cutoff min PIP to report (default: 1/p)
-#' @param prior.var prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)
+#' @param prior.var prior level variance, one value shared by all traits, so
+#'   standardize the columns of Y; used only when `update.prior = FALSE`
+#'   (default: 1e-2)
 #' @param output.full.stat output every bit of the results (default: FALSE)
 #' @param local.residual calculate residual variance locally (default: FALSE)
-#' @param update.prior update prior variance (default: TRUE)
+#' @param update.prior choose each level's prior variance by empirical
+#'   Bayes; a level whose best prior variance is 0 has no effect: its
+#'   `alpha.p` is 0 and it has no credible set (default: TRUE)
 #' @param null.prior prior probability that a level carries no effect (default: 0, classic SuSiE)
 #'
 #' @return the credible sets of univariate SuSiE fits, one per column of Y,
@@ -91,8 +95,12 @@ susie_cs <- function(X, Y, L = 5,
 #' @param tol tolerance level check convergence (default: 1e-8)
 #' @param coverage targeted PIP coverage per each level (default: 0.9)
 #' @param min.pip.cutoff min PIP to report (default: 1/p)
-#' @param prior.var prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)
-#' @param update.prior update prior variance (default: TRUE)
+#' @param prior.var prior level variance, one value shared by all traits, so
+#'   standardize the columns of Y; used only when `update.prior = FALSE`
+#'   (default: 1e-2)
+#' @param update.prior choose each level's prior variance by empirical
+#'   Bayes; a level whose best prior variance is 0 has no effect: its
+#'   `alpha.p` is 0 and it has no credible set (default: TRUE)
 #' @param trait.prior prior probability `q` that an effect acts on a trait (default: 0.5)
 #' @param null.prior prior probability that an effect is absent (default: 0.5)
 #' @param update.trait.prior estimate trait.prior by empirical Bayes (default: FALSE)
@@ -104,7 +112,8 @@ susie_cs <- function(X, Y, L = 5,
 #'   sums to one minus the probability of no effect}
 #' \item{alpha.m}{`L x m`: probability that level l acts on trait t}
 #' \item{resid.var}{`1 x m`: residual variance per trait}
-#' \item{prior.var}{`1 x L`: prior variance of each level's effect}
+#' \item{prior.var}{`1 x L`: prior variance of each level's effect; 0
+#'   for a level with no effect}
 #' \item{trait.prior}{prior probability `q` that an effect acts on a trait
 #'   (estimated if requested)}
 #' \item{null.prior}{prior probability that a level carries no effect}
@@ -195,8 +204,12 @@ mt_susie <- function(X, Y, L=5,
 #' @param coverage targeted PIP coverage per each level (default: 0.9)
 #' @param min.pip.cutoff min PIP to report (default: 1/p)
 #' 
-#' @param prior.var prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)
-#' @param update.prior update prior variance (default: TRUE)
+#' @param prior.var prior level variance, one value shared by all traits, so
+#'   standardize the columns of Y; used only when `update.prior = FALSE`
+#'   (default: 1e-2)
+#' @param update.prior choose each level's prior variance by empirical
+#'   Bayes; a level whose best prior variance is 0 has no effect: its
+#'   `alpha.p` is 0 and it has no credible set (default: TRUE)
 #' @param trait.prior prior probability `q` that an effect acts on a trait (default: 0.5)
 #' @param null.prior prior probability that an effect is absent (default: 0.5)
 #' @param output.full.stat output every bit of the results (default: FALSE)
@@ -209,7 +222,8 @@ mt_susie <- function(X, Y, L=5,
 #'   sums to one minus the probability of no effect}
 #' \item{alpha.m}{`L x m`: probability that level l acts on trait t}
 #' \item{resid.var}{`1 x m`: residual variance per trait}
-#' \item{prior.var}{`1 x L`: prior variance of each level's effect}
+#' \item{prior.var}{`1 x L`: prior variance of each level's effect; 0
+#'   for a level with no effect}
 #' \item{trait.prior}{prior probability `q` that an effect acts on a trait}
 #' \item{null.prior}{prior probability that a level carries no effect}
 #' \item{n, m, p, L}{numbers of samples, traits, variants and levels}
@@ -281,6 +295,7 @@ mt_susie_inter <- function(X, Y, W,
                                     min_pip_cutoff = min.pip.cutoff,
                                     full_stat = output.full.stat,
                                     local_residual = local.residual,
+                                    update_prior = update.prior,
                                     trait_prior = trait.prior,
                                     null_prior = null.prior)
 

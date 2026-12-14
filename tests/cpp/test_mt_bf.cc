@@ -308,6 +308,153 @@ test_no_variables()
           static_cast<long>(gamma.rows()));
 }
 
+// log marginal of the effect against no effect, log(pi0 + sum pi_j BF_j),
+// as a function of v0, in double; ABF per trait
+static double
+log_marginal_ref(const MatF &b,
+                 const MatF &prec,
+                 double q,
+                 double pi0,
+                 double v0)
+{
+    const int p = static_cast<int>(b.rows()), m = static_cast<int>(b.cols());
+    double z = pi0;
+    for (int j = 0; j < p; ++j) {
+        std::vector<double> l(m), g;
+        for (int t = 0; t < m; ++t) {
+            const double vp = v0 * prec(j, t);
+            l[t] = 0.5 *
+                (double(b(j, t)) * b(j, t) * prec(j, t) * vp / (1 + vp) -
+                 std::log1p(vp));
+        }
+        double bf;
+        brute_force(l, q, bf, g);
+        z += (1. - pi0) / p * bf;
+    }
+    return std::log(z);
+}
+
+// mt_single_effect returns log(pi0 + sum pi_j BF_j); 0 when every lbf is 0
+static void
+test_log_marginal()
+{
+    std::mt19937 rng(7);
+    std::normal_distribution<float> nd(0.f, 1.f);
+    const int p = 6, m = 4;
+    MatF b(p, m), prec = MatF::Constant(p, m, 3.f);
+    for (int j = 0; j < p; ++j)
+        for (int t = 0; t < m; ++t)
+            b(j, t) = nd(rng);
+    for (double pi0 : { 0., 0.3 }) {
+        MatF lbf(p, m);
+        for (int j = 0; j < p; ++j)
+            for (int t = 0; t < m; ++t)
+                lbf(j, t) = mt_wakefield_lbf(b(j, t), prec(j, t), 0.7f);
+        VecF log_bf, alpha;
+        MatF gamma;
+        const float lz =
+            mt_single_effect(lbf, 0.3f, float(pi0), log_bf, alpha, gamma);
+        const double ref = log_marginal_ref(b, prec, 0.3, pi0, 0.7);
+        CHECK(close(lz, ref, 1e-4, 1e-5), "log_z %g vs %g", lz, ref);
+
+        const float lz0 = mt_single_effect(MatF::Zero(p, m).eval(),
+                                           0.3f,
+                                           float(pi0),
+                                           log_bf,
+                                           alpha,
+                                           gamma);
+        CHECK(std::abs(lz0) < 1e-5, "log_z at lbf = 0: %g", lz0);
+    }
+}
+
+// one variable, one trait, no null weight: the marginal is the ABF, which
+// peaks at v0 = b^2 - 1/prec, and at v0 = 0 when b^2 <= 1/prec
+static void
+test_prior_var_single()
+{
+    const MatF prec = MatF::Constant(1, 1, 4.f);
+    const float v_big = mt_optimize_prior_var(MatF(MatF::Constant(1, 1, 2.f)),
+                                              prec,
+                                              0.5f,
+                                              0.f,
+                                              1e4f);
+    // float locates a flat peak only to about sqrt(eps) in log v0
+    CHECK(close(v_big, 3.75, 1e-2), "v0 %g, want 3.75", v_big);
+    const float v_small = mt_optimize_prior_var(MatF(MatF::Constant(1, 1, .3f)),
+                                                prec,
+                                                0.5f,
+                                                0.f,
+                                                1e4f);
+    CHECK(v_small == 0.f, "v0 %g, want 0", v_small);
+}
+
+// no signal: every v0 > 0 lowers the marginal, so v0 = 0 exactly
+static void
+test_prior_var_null()
+{
+    const MatF b = MatF::Zero(20, 3), prec = MatF::Constant(20, 3, 50.f);
+    for (float pi0 : { 0.f, 0.5f }) {
+        const float v0 = mt_optimize_prior_var(b, prec, 0.3f, pi0, 1e4f);
+        CHECK(v0 == 0.f, "pi0 %g: v0 %g, want 0", pi0, v0);
+    }
+}
+
+// signal on some traits: the chosen v0 is at least as good as the best
+// point of a fine grid, and better than no effect
+static void
+test_prior_var_grid()
+{
+    std::mt19937 rng(11);
+    std::normal_distribution<float> nd(0.f, 1.f);
+    const int p = 40, m = 5;
+    MatF b(p, m), prec(p, m);
+    for (int j = 0; j < p; ++j)
+        for (int t = 0; t < m; ++t) {
+            prec(j, t) = 100.f;
+            b(j, t) = nd(rng) * 0.1f;
+        }
+    for (int t = 0; t < 3; ++t)
+        b(5, t) += 0.4f;
+    for (float pi0 : { 0.f, 0.5f }) {
+        const float v0 = mt_optimize_prior_var(b, prec, 0.3f, pi0, 1e4f);
+        const double at = log_marginal_ref(b, prec, 0.3, pi0, v0);
+        double best = 0;
+        for (double u = -12; u <= 9; u += 0.01)
+            best = std::max(best,
+                            log_marginal_ref(b, prec, 0.3, pi0, std::exp(u)));
+        CHECK(v0 > 0 && at >= best - 1e-3,
+              "pi0 %g: v0 %g gives %g, grid best %g",
+              pi0,
+              v0,
+              at,
+              best);
+    }
+}
+
+// noise only: a positive v0 must beat no effect by the documented margin,
+// never by float rounding at the bottom of the search range
+static void
+test_prior_var_noise()
+{
+    std::mt19937 rng(3);
+    std::normal_distribution<float> nd(0.f, 1.f);
+    const int p = 200, m = 3;
+    const float prec = 100.f;
+    int n_bad = 0;
+    for (int rep = 0; rep < 100; ++rep) {
+        MatF b(p, m);
+        for (int j = 0; j < p; ++j)
+            for (int t = 0; t < m; ++t)
+                b(j, t) = nd(rng) / std::sqrt(prec);
+        const MatF pr = MatF::Constant(p, m, prec);
+        const float v0 = mt_optimize_prior_var(b, pr, 0.3f, 0.5f, 1e4f);
+        if (v0 > 0 &&
+            log_marginal_ref(b, pr, 0.3, 0.5, v0) < 0.5 * MT_MIN_LOG_GAIN)
+            ++n_bad;
+    }
+    CHECK(n_bad == 0, "%d noise fits kept v0 > 0 without a real gain", n_bad);
+}
+
 int
 main()
 {
@@ -319,6 +466,11 @@ main()
     test_trait_prior_mstep();
     test_zero_null_weight();
     test_no_variables();
+    test_log_marginal();
+    test_prior_var_single();
+    test_prior_var_null();
+    test_prior_var_grid();
+    test_prior_var_noise();
     if (n_fail > 0) {
         std::fprintf(stderr, "%d check(s) failed\n", n_fail);
         return 1;

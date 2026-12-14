@@ -43,7 +43,8 @@ fit_mt_interaction_susie(
 
 \item{tol}{tolerance}
 
-\item{prior_var}{prior variance}
+\item{prior_var}{prior variance; used only when
+\code{update_prior} is false}
 
 \item{trait_prior}{prior probability \code{q} that an effect acts on a trait}
 
@@ -55,7 +56,8 @@ fit_mt_interaction_susie(
 
 \item{local_residual}{locally calculate residuals}
 
-\item{update_prior}{update prior variance or not}
+\item{update_prior}{choose each level's prior variance by
+empirical Bayes; 0 means the level has no effect}
 }
 \value{
 a list. The model entries describe the W x X effects; with
@@ -65,7 +67,8 @@ interaction with \code{W[, k]}.
 sums to one minus the probability of no effect}
 \item{alpha.m}{\verb{L x m}: probability that level l acts on trait t}
 \item{resid.var}{\verb{1 x m}: residual variance per trait}
-\item{prior.var}{\verb{1 x L}: prior variance of each level's effect}
+\item{prior.var}{\verb{1 x L}: prior variance of each level's effect; 0
+for a level with no effect}
 \item{trait.prior}{prior probability \code{q} that an effect acts on a trait}
 \item{null.prior}{prior probability that a level carries no effect}
 \item{n, m, p, L}{numbers of samples, traits, variants and levels}

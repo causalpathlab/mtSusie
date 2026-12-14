@@ -88,20 +88,15 @@ update_mle_stat(shared_effect_stat_t &stat,
             .matrix();
 }
 
-// log ABF of N(0, v0) against no effect, with k = v0 prec / (1 + v0 prec):
-// 0.5 * (b^2 prec k - log(1 + v0 prec)); 0 where prec = 0
+// per-trait log ABF of N(0, v0) against no effect; 0 where prec = 0
 inline void
 calibrate_lbf(shared_effect_stat_t &stat)
 {
     const Scalar v0 = stat.v0;
     stat.lbf_pm =
         stat.mle_mean_pm.binaryExpr(stat.prec_pm,
-                                    [v0](const Scalar b,
-                                         const Scalar prec) -> Scalar {
-                                        const Scalar vp = v0 * prec;
-                                        return 0.5 *
-                                            (b * b * prec * vp / (1 + vp) -
-                                             std::log1p(vp));
+                                    [v0](const Scalar b, const Scalar prec) {
+                                        return mt_wakefield_lbf(b, prec, v0);
                                     });
 }
 
@@ -134,27 +129,17 @@ inclusion_weight(const shared_effect_stat_t &stat)
     return stat.gamma_pm.array().colwise() * stat.alpha_p.array();
 }
 
-// E[b^2 | included] = sum alpha gamma (mu^2 + var) / sum alpha gamma
+// Empirical Bayes v0: maximizes the marginal likelihood of this effect
+// given the current residuals; 0 when no effect fits better
 inline void
-calibrate_prior_var(shared_effect_stat_t &stat,
-                    const Scalar max_var = 10000.,
-                    const Scalar update_rate = .1)
+calibrate_prior_var(shared_effect_stat_t &stat)
 {
-    const Mat w_pm = inclusion_weight(stat);
-    const Scalar denom = sum_safe(w_pm);
-    if (!(denom > 0)) {
-        return;
-    }
-    const Scalar new_v0 =
-        sum_safe(w_pm.cwiseProduct(
-            stat.post_mean_pm.cwiseProduct(stat.post_mean_pm) +
-            stat.post_var_pm)) /
-        denom;
-
-    const Scalar v0 = stat.v0 * (1 - update_rate) + new_v0 * update_rate;
-    stat.v0 = std::min(v0, max_var);
+    stat.v0 = mt_optimize_prior_var(stat.mle_mean_pm,
+                                    stat.prec_pm,
+                                    stat.q,
+                                    stat.pi0,
+                                    static_cast<Scalar>(MT_MAX_PRIOR_VAR));
 }
-
 // Expected log-likelihood of the partial residuals R under this effect.
 // Also stores the fitted values X E[b] in stat.fitted_nm.
 //
@@ -204,12 +189,16 @@ SER(const Eigen::MatrixBase<Derived1> &X,
 {
     stat.v0 = v0;
     update_mle_stat(stat, X, R, residvar_m);
-    calibrate_lbf(stat);
-    calibrate_post_selection(stat);
-    calibrate_post_stat(stat);
     if (do_calibrate_prior) {
         calibrate_prior_var(stat);
     }
+    calibrate_lbf(stat);
+    calibrate_post_selection(stat);
+    // v0 = 0: the effect is exactly zero, so all mass is on no effect
+    if (!(stat.v0 > 0)) {
+        stat.alpha_p.setZero();
+    }
+    calibrate_post_stat(stat);
     return calculate_posterior_loglik(stat, X, R, residvar_m);
 }
 

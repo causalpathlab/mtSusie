@@ -12,13 +12,15 @@
 #' @param max_iter         maximum iterations
 #' @param min_iter         minimum iterations
 #' @param tol              tolerance
-#' @param prior_var        prior variance
+#' @param prior_var        prior variance; used only when
+#'   `update_prior` is false
 #' @param trait_prior      prior probability `q` that an effect acts on a trait
 #' @param null_prior       prior probability that an effect is absent
 #' @param min_pip_cutoff   minimum PIP cutoff in building credible sets
 #' @param full_stat        keep full statistics
 #' @param local_residual   locally calculate residuals
-#' @param update_prior     update prior variance or not
+#' @param update_prior     choose each level's prior variance by
+#'   empirical Bayes; 0 means the level has no effect
 #'
 #'
 #' @return a list. The model entries describe the W x X effects; with
@@ -28,7 +30,8 @@
 #'   sums to one minus the probability of no effect}
 #' \item{alpha.m}{`L x m`: probability that level l acts on trait t}
 #' \item{resid.var}{`1 x m`: residual variance per trait}
-#' \item{prior.var}{`1 x L`: prior variance of each level's effect}
+#' \item{prior.var}{`1 x L`: prior variance of each level's effect; 0
+#'   for a level with no effect}
 #' \item{trait.prior}{prior probability `q` that an effect acts on a trait}
 #' \item{null.prior}{prior probability that a level carries no effect}
 #' \item{n, m, p, L}{numbers of samples, traits, variants and levels}
@@ -77,14 +80,15 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #' @param max_iter   maximum iterations
 #' @param min_iter   minimum iterations
 #' @param tol        tolerance
-#' @param prior_var  prior variance
+#' @param prior_var  prior variance; used only when `update_prior` is false
 #' @param trait_prior prior probability `q` that an effect acts on a trait
 #' @param null_prior prior probability that an effect is absent
 #' @param update_trait_prior estimate `q` by empirical Bayes
 #' @param min_pip_cutoff minimum PIP cutoff in building credible sets
 #' @param full_stat keep full statistics
 #' @param local_residual locally calculate residuals
-#' @param update_prior update prior variance or not
+#' @param update_prior choose each level's prior variance by
+#'   empirical Bayes; 0 means the level has no effect
 #'
 #'
 #' @return a list
@@ -92,7 +96,8 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #'   sums to one minus the probability of no effect}
 #' \item{alpha.m}{`L x m`: probability that level l acts on trait t}
 #' \item{resid.var}{`1 x m`: residual variance per trait}
-#' \item{prior.var}{`1 x L`: prior variance of each level's effect}
+#' \item{prior.var}{`1 x L`: prior variance of each level's effect; 0
+#'   for a level with no effect}
 #' \item{trait.prior}{prior probability `q` that an effect acts on a trait
 #'   (estimated if requested)}
 #' \item{null.prior}{prior probability that a level carries no effect}
