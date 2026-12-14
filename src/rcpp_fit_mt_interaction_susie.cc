@@ -118,15 +118,25 @@ fit_mt_interaction_susie(const Rcpp::NumericMatrix x,
     std::vector<Scalar> score_vec;
     score_vec.reserve(max_iter);
 
-    for (Index iter = 0; iter < max_iter; ++iter) {
+    for (Index iter = 0; iter < static_cast<Index>(max_iter); ++iter) {
 
         // 1. Y ~ W
         Y = yy - model_x.fitted_nm - model_wx.fitted_nm;
-        update_shared_regression(model_w, stat_w, ww, Y, false, update_prior);
+        update_shared_regression(model_w,
+                                 stat_w,
+                                 ww,
+                                 Y,
+                                 local_residual,
+                                 update_prior);
 
         // 2. Y ~ X
         Y = yy - model_w.fitted_nm - model_wx.fitted_nm;
-        update_shared_regression(model_x, stat_x, xx, Y, false, update_prior);
+        update_shared_regression(model_x,
+                                 stat_x,
+                                 xx,
+                                 Y,
+                                 local_residual,
+                                 update_prior);
 
         // 3. Y ~ X * W; the score tracks this part only
         Y = yy - model_w.fitted_nm - model_x.fitted_nm;
@@ -139,11 +149,13 @@ fit_mt_interaction_susie(const Rcpp::NumericMatrix x,
                                        WX,
                                        Y,
                                        l * K + k,
-                                       false,
+                                       local_residual,
                                        update_prior);
             }
         }
-        calibrate_residual_variance(model_wx, Y);
+        if (!local_residual) {
+            calibrate_residual_variance(model_wx, Y);
+        }
 
         score_vec.emplace_back(score);
         if (has_converged(score_vec, iter, min_iter, tol)) {

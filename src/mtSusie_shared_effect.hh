@@ -28,7 +28,7 @@ struct shared_effect_stat_t {
         , pi0(.5)
         , x2_p(ColVec::Zero(p))
         , mle_mean_pm(Mat::Zero(p, m))
-        , mle_var_pm(Mat::Ones(p, m))
+        , prec_pm(Mat::Zero(p, m))
         , lbf_pm(Mat::Zero(p, m))
         , alpha_p(ColVec::Zero(p))
         , gamma_pm(Mat::Zero(p, m))
@@ -47,7 +47,7 @@ struct shared_effect_stat_t {
     // least squares on the partial residuals
     ColVec x2_p;     // sum_i x[i,j]^2
     Mat mle_mean_pm; // b_hat[j,t]
-    Mat mle_var_pm;  // s2[j,t]
+    Mat prec_pm;     // 1 / s2[j,t] = x2[j] / sigma2[t]; 0 if uninformative
     Mat lbf_pm;      // per-trait log Bayes factor
 
     // posterior
@@ -58,8 +58,10 @@ struct shared_effect_stat_t {
     Mat fitted_nm;    // X E[b], n x m
 };
 
-// A column with sum_i x[i,j]^2 = 0 carries no information: b_hat = 0 and
-// s2 = inf, so its log Bayes factor is 0 and its posterior is the prior.
+// Least squares in precision form: prec = 1/s2 = x2[j] / sigma2[t].
+// Degenerate inputs carry no information and get prec = 0, b_hat = 0: a
+// column whose x2 is 0 or overflows, or a trait whose sigma2 is not positive.
+// Every later step is then well defined without further checks.
 template <typename Derived1, typename Derived2, typename Derived3>
 void
 update_mle_stat(shared_effect_stat_t &stat,
@@ -69,36 +71,37 @@ update_mle_stat(shared_effect_stat_t &stat,
 {
     inf_zero_op<Mat> op;
     stat.x2_p = X.colwise().squaredNorm().transpose();
-    const auto informative = stat.x2_p.array() > 0;
-    const auto inv_x2 = stat.x2_p.array().inverse();
+    stat.x2_p = (stat.x2_p.array().isFinite()).select(stat.x2_p, 0);
 
-    // b_hat[j,t] = sum_i x[i,j] r[i,t] / sum_i x[i,j]^2
+    // the one guard: prec must be finite and >= 0, else 0
+    const Mat inv_sigma2_m = residvar_m.derived().array().inverse().matrix();
+    stat.prec_pm.noalias() = stat.x2_p * inv_sigma2_m;
+    stat.prec_pm =
+        (stat.prec_pm.array().isFinite() && stat.prec_pm.array() >= 0)
+            .select(stat.prec_pm, 0);
+
+    // b_hat[j,t] = sum_i x[i,j] r[i,t] / x2[j]
     stat.mle_mean_pm.noalias() = X.transpose() * R.unaryExpr(op);
-    stat.mle_mean_pm.array().colwise() *= informative.select(inv_x2, 0);
-
-    // s2[j,t] = sigma[t]^2 / sum_i x[i,j]^2
-    const shared_effect_stat_t::ColVec s2_scale =
-        informative.select(inv_x2, std::numeric_limits<Scalar>::infinity());
-    stat.mle_var_pm.noalias() = s2_scale * residvar_m.derived();
+    stat.mle_mean_pm =
+        (stat.prec_pm.array() > 0)
+            .select(stat.mle_mean_pm.array().colwise() / stat.x2_p.array(), 0)
+            .matrix();
 }
 
-// log ABF of N(0, v0) against no effect:
-// 0.5 * (b^2/s2 - b^2/(s2 + v0) - log(1 + v0/s2)); zero for invalid s2
+// log ABF of N(0, v0) against no effect, with k = v0 prec / (1 + v0 prec):
+// 0.5 * (b^2 prec k - log(1 + v0 prec)); 0 where prec = 0
 inline void
 calibrate_lbf(shared_effect_stat_t &stat)
 {
     const Scalar v0 = stat.v0;
     stat.lbf_pm =
-        stat.mle_mean_pm.binaryExpr(stat.mle_var_pm,
+        stat.mle_mean_pm.binaryExpr(stat.prec_pm,
                                     [v0](const Scalar b,
-                                         const Scalar s2) -> Scalar {
-                                        if (!std::isfinite(s2) || !(s2 > 0)) {
-                                            return 0;
-                                        }
-                                        const Scalar b2 = b * b;
+                                         const Scalar prec) -> Scalar {
+                                        const Scalar vp = v0 * prec;
                                         return 0.5 *
-                                            (b2 / s2 - b2 / (s2 + v0) -
-                                             std::log1p(v0 / s2));
+                                            (b * b * prec * vp / (1 + vp) -
+                                             std::log1p(vp));
                                     });
 }
 
@@ -114,14 +117,14 @@ calibrate_post_selection(shared_effect_stat_t &stat)
                      stat.gamma_pm);
 }
 
-// mu = b_hat v0 / (v0 + s2),  var = v0 s2 / (v0 + s2)
+// mu = b_hat v0 prec / (1 + v0 prec),  var = v0 / (1 + v0 prec);
+// prec = 0 gives the prior (0, v0)
 inline void
 calibrate_post_stat(shared_effect_stat_t &stat)
 {
-    stat.post_var_pm =
-        (stat.mle_var_pm.array().inverse() + 1. / stat.v0).inverse().matrix();
-    stat.post_mean_pm = stat.mle_mean_pm.cwiseProduct(stat.post_var_pm)
-                            .cwiseQuotient(stat.mle_var_pm);
+    const auto vp = stat.v0 * stat.prec_pm.array();
+    stat.post_var_pm = (stat.v0 / (1 + vp)).matrix();
+    stat.post_mean_pm = (stat.mle_mean_pm.array() * vp / (1 + vp)).matrix();
 }
 
 // weight alpha[j] gamma[j,t] of each variable and trait

@@ -90,7 +90,7 @@ fit_mt_susie(const Rcpp::NumericMatrix x,
     std::vector<Scalar> score;
     score.reserve(max_iter);
 
-    for (Index iter = 0; iter < max_iter; ++iter) {
+    for (Index iter = 0; iter < static_cast<Index>(max_iter); ++iter) {
         score.emplace_back(update_shared_regression(model,
                                                     stat,
                                                     xx,

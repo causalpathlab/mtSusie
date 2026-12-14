@@ -104,7 +104,7 @@ update_model_stat(shared_regression_t &model,
     e.mean = stat.post_mean_pm;
     e.var = stat.post_var_pm;
     e.lbf = stat.lbf_pm;
-    e.z = stat.mle_mean_pm.cwiseQuotient(stat.mle_var_pm.cwiseSqrt());
+    e.z = stat.mle_mean_pm.cwiseProduct(stat.prec_pm.cwiseSqrt());
     e.fitted = stat.fitted_nm;
     model.fitted_nm += e.fitted;
 }

@@ -101,7 +101,7 @@ mt_susie_credible_sets(shared_regression_t &model,
         }
         const std::vector<Scalar> alpha =
             std_vector(model.shared_pip_pl.col(l) / level_prob);
-        const std::vector<Index> order = std_argsort(alpha, true);
+        const std::vector<Index> order = std_argsort_descending(alpha);
         const effect_level_t &e = model.effects.at(l);
 
         Scalar cum = 0;
