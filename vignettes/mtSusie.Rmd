@@ -95,7 +95,7 @@ Okay, it works well. However, it doesn't take full advantage of a multi-trait re
 
 ### Can we leverage the information shared across traits?
 
-Here comes our `mtSusie` (multi-trait Sum of Single Effects) model. The idea is a simple modification to the original `susieR` method. For each level/layer, we aggregate the log Bayes Factors across multiple traits. Yes, it was that simple.
+Here comes our `mtSusie` (multi-trait Sum of Single Effects) model. The idea is a simple modification to the original `susieR` method. For each level/layer, a variant may act on any non-empty subset of traits, each trait included with prior probability `q`; the Bayes factor averages over all such subsets in closed form, and a null weight lets a level carry no effect.
 
 ```{r}
 library(mtSusie)
@@ -105,8 +105,7 @@ mt.susie <- mt_susie(X, Y, L=15, prior.var = 0.2)
 Which traits do we combine at each level?
 
 ```{r Fig_level_trait, fig.width=8, fig.height=3}
-prior <- log(.1)-log(.9)
-.dt <- reshape2::melt(1/(1+exp(-mt.susie$log.odds - prior)))
+.dt <- reshape2::melt(mt.susie$alpha.m)
 ggplot(.dt, aes(Var1, Var2, fill=value)) +
     geom_tile(colour="gray20", linewidth=.1) +
     xlab("levels") + ylab("traits") +

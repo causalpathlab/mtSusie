@@ -1,0 +1,312 @@
+// Unit tests for the multi-trait single-effect step (mtSusie_mt_bf.hh).
+// Build and run: make test-cpp
+
+#include <Eigen/Dense>
+#include <cmath>
+#include <cstdio>
+#include <random>
+#include <vector>
+
+#include "../../src/mtSusie_mt_bf.hh"
+
+using MatF = Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>;
+using VecF = Eigen::Matrix<float, Eigen::Dynamic, 1>;
+
+static int n_fail = 0;
+
+#define CHECK(cond, ...)                                              \
+    do {                                                              \
+        if (!(cond)) {                                                \
+            ++n_fail;                                                 \
+            std::fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
+            std::fprintf(stderr, __VA_ARGS__);                        \
+            std::fprintf(stderr, "\n");                               \
+        }                                                             \
+    } while (0)
+
+static bool
+close(double a, double b, double rtol, double atol = 1e-6)
+{
+    return std::abs(a - b) <= atol + rtol * std::abs(b);
+}
+
+// Brute force over the 2^m - 1 non-empty trait sets, in double:
+// BF = sum_T q^|T| (1-q)^(m-|T|) / (1 - (1-q)^m) prod_{t in T} ABF_t
+// gamma_t = sum_{T ni t} w_T prod ABF / BF
+static void
+brute_force(const std::vector<double> &lbf,
+            const double q,
+            double &bf,
+            std::vector<double> &gamma)
+{
+    const int m = static_cast<int>(lbf.size());
+    const double norm = 1. - std::pow(1. - q, m);
+    bf = 0;
+    gamma.assign(m, 0.);
+    for (int mask = 1; mask < (1 << m); ++mask) {
+        double w = 1. / norm;
+        double lik = 1.;
+        for (int t = 0; t < m; ++t) {
+            if (mask & (1 << t)) {
+                w *= q;
+                lik *= std::exp(lbf[t]);
+            } else {
+                w *= 1. - q;
+            }
+        }
+        bf += w * lik;
+        for (int t = 0; t < m; ++t) {
+            if (mask & (1 << t))
+                gamma[t] += w * lik;
+        }
+    }
+    for (int t = 0; t < m; ++t)
+        gamma[t] /= bf;
+}
+
+// (1) closed form equals enumeration, for random small m
+static void
+test_enumeration()
+{
+    std::mt19937 rng(1);
+    std::uniform_real_distribution<double> unif_l(-6., 6.);
+    std::uniform_real_distribution<double> unif_q(0.05, 0.95);
+    std::uniform_int_distribution<int> unif_m(1, 6);
+
+    for (int rep = 0; rep < 200; ++rep) {
+        const int m = unif_m(rng);
+        const int p = 3;
+        const double q = unif_q(rng);
+        MatF lbf(p, m);
+        for (int j = 0; j < p; ++j)
+            for (int t = 0; t < m; ++t)
+                lbf(j, t) = static_cast<float>(unif_l(rng));
+
+        VecF log_bf(p), alpha(p);
+        MatF gamma(p, m);
+        mt_single_effect(lbf, static_cast<float>(q), 0.f, log_bf, alpha, gamma);
+
+        for (int j = 0; j < p; ++j) {
+            std::vector<double> l(m), g;
+            for (int t = 0; t < m; ++t)
+                l[t] = lbf(j, t);
+            double bf;
+            brute_force(l, q, bf, g);
+            CHECK(close(log_bf(j), std::log(bf), 1e-4, 1e-4),
+                  "log BF m=%d q=%.3f: %g vs %g",
+                  m,
+                  q,
+                  log_bf(j),
+                  std::log(bf));
+            for (int t = 0; t < m; ++t) {
+                CHECK(close(gamma(j, t), g[t], 1e-4, 1e-5),
+                      "gamma m=%d t=%d: %g vs %g",
+                      m,
+                      t,
+                      gamma(j, t),
+                      g[t]);
+            }
+        }
+    }
+}
+
+// (2) m = 1 reduces to single-trait SER with a null weight
+static void
+test_single_trait()
+{
+    const int p = 5;
+    const float pi0 = 0.3f;
+    MatF lbf(p, 1);
+    lbf << -1.f, 0.f, 2.f, 5.f, -3.f;
+    for (float q : { 0.1f, 0.5f, 0.9f }) {
+        VecF log_bf(p), alpha(p);
+        MatF gamma(p, 1);
+        mt_single_effect(lbf, q, pi0, log_bf, alpha, gamma);
+
+        double denom = pi0;
+        for (int j = 0; j < p; ++j)
+            denom += (1. - pi0) / p * std::exp(lbf(j, 0));
+        for (int j = 0; j < p; ++j) {
+            CHECK(close(log_bf(j), lbf(j, 0), 1e-5, 1e-5),
+                  "m=1 log BF %g vs %g",
+                  log_bf(j),
+                  lbf(j, 0));
+            CHECK(close(gamma(j, 0), 1., 1e-5), "m=1 gamma %g", gamma(j, 0));
+            const double a = (1. - pi0) / p * std::exp(lbf(j, 0)) / denom;
+            CHECK(close(alpha(j), a, 1e-5, 1e-7),
+                  "m=1 alpha %g vs %g",
+                  alpha(j),
+                  a);
+        }
+    }
+}
+
+// (3) single-precision stability at the extremes
+static void
+test_extremes()
+{
+    const int m = 4;
+    const float q = 0.5f;
+    const float cq = mt_log_bf_const(q, m);
+
+    // all very negative: finite, = c_q + logsumexp(x), correctly ordered
+    {
+        MatF lbf(3, m);
+        lbf.row(0).setConstant(-200.f);
+        lbf.row(1).setConstant(-201.f);
+        lbf.row(2) << -200.f, -300.f, -300.f, -300.f;
+        VecF log_bf(3), alpha(3);
+        MatF gamma(3, m);
+        mt_single_effect(lbf, q, 0.5f, log_bf, alpha, gamma);
+
+        const double x0 = -200. + std::log(q / (1. - q));
+        const double expect0 = cq + x0 + std::log(static_cast<double>(m));
+        CHECK(std::isfinite(log_bf(0)), "log BF not finite: %g", log_bf(0));
+        CHECK(close(log_bf(0), expect0, 1e-5), "%g vs %g", log_bf(0), expect0);
+        CHECK(log_bf(0) > log_bf(1), "ordering %g %g", log_bf(0), log_bf(1));
+        CHECK(log_bf(0) > log_bf(2), "ordering %g %g", log_bf(0), log_bf(2));
+        CHECK(close(log_bf(2), cq + x0, 1e-5), "%g vs %g", log_bf(2), cq + x0);
+        for (int j = 0; j < 3; ++j) {
+            CHECK(std::isfinite(alpha(j)) && alpha(j) >= 0.f,
+                  "alpha %g",
+                  alpha(j));
+            for (int t = 0; t < m; ++t)
+                CHECK(std::isfinite(gamma(j, t)) && gamma(j, t) >= 0.f &&
+                          gamma(j, t) <= 1.f + 1e-5f,
+                      "gamma %g",
+                      gamma(j, t));
+        }
+        // given an effect, it sits on one trait equally likely
+        CHECK(close(gamma(0, 0), 1. / m, 1e-4), "gamma %g", gamma(0, 0));
+        CHECK(close(gamma(2, 0), 1., 1e-4), "gamma %g", gamma(2, 0));
+    }
+
+    // all very positive: no overflow
+    {
+        MatF lbf(2, m);
+        lbf.row(0).setConstant(200.f);
+        lbf.row(1).setConstant(199.f);
+        VecF log_bf(2), alpha(2);
+        MatF gamma(2, m);
+        mt_single_effect(lbf, q, 0.5f, log_bf, alpha, gamma);
+        const double expect = cq + m * 200.;
+        CHECK(std::isfinite(log_bf(0)), "log BF %g", log_bf(0));
+        CHECK(close(log_bf(0), expect, 1e-5), "%g vs %g", log_bf(0), expect);
+        CHECK(log_bf(0) > log_bf(1), "ordering");
+        CHECK(close(alpha(0) + alpha(1), 1., 1e-4), "alpha sum");
+        CHECK(alpha(0) > alpha(1), "alpha order");
+        for (int t = 0; t < m; ++t)
+            CHECK(close(gamma(0, t), 1., 1e-5), "gamma %g", gamma(0, t));
+    }
+}
+
+// (4) a variable with no effect on any trait: BF -> 0.
+// Without the conditioning on T != {} the BF stays >= (1-q)^m.
+static void
+test_null_bf_vanishes()
+{
+    const int m = 3;
+    for (float q : { 0.1f, 0.5f, 0.9f }) {
+        MatF lbf(1, m);
+        lbf.setConstant(-30.f);
+        VecF log_bf(1), alpha(1);
+        MatF gamma(1, m);
+        mt_single_effect(lbf, q, 0.5f, log_bf, alpha, gamma);
+        CHECK(log_bf(0) < -20.f, "null log BF %g should be << 0", log_bf(0));
+        CHECK(alpha(0) < 1e-8f, "null alpha %g should vanish", alpha(0));
+    }
+}
+
+// null weight enters the denominator: alpha need not sum to one
+static void
+test_null_weight()
+{
+    MatF lbf(4, 2);
+    lbf.setZero();
+    VecF log_bf(4), alpha(4);
+    MatF gamma(4, 2);
+    mt_single_effect(lbf, 0.5f, 0.2f, log_bf, alpha, gamma);
+    // all BF = 1 (ABF = 1 everywhere) => alpha_j = pi_j = 0.8 / 4
+    for (int j = 0; j < 4; ++j)
+        CHECK(close(alpha(j), 0.2, 1e-5), "alpha %g", alpha(j));
+    CHECK(close(alpha.sum(), 0.8, 1e-5), "alpha sum %g", alpha.sum());
+}
+
+// Empirical Bayes q under the prior conditioned on T != {}:
+// the M-step solves q / (1 - (1-q)^m) = gbar, with gbar = E|T| / m.
+static void
+test_trait_prior_mstep()
+{
+    for (int m : { 2, 3, 5, 10 }) {
+        for (double q0 : { 0.05, 0.2, 0.5, 0.8, 0.95 }) {
+            // exact expectation of |T|/m under the conditioned prior
+            const double gbar = q0 / (1. - std::pow(1. - q0, m));
+            const float q = mt_trait_prior_mstep(static_cast<float>(gbar), m);
+            CHECK(close(q, q0, 1e-3, 1e-4), "m=%d q0=%g: q=%g", m, q0, q);
+        }
+    }
+
+    // large sample from the conditioned prior (rejection sampling)
+    {
+        std::mt19937 rng(7);
+        const int m = 4;
+        const double q0 = 0.3;
+        std::bernoulli_distribution coin(q0);
+        long n_eff = 0, n_on = 0;
+        while (n_eff < 200000) {
+            int k = 0;
+            for (int t = 0; t < m; ++t)
+                k += coin(rng);
+            if (k == 0)
+                continue;
+            ++n_eff;
+            n_on += k;
+        }
+        const double gbar = static_cast<double>(n_on) / (m * n_eff);
+        const float q = mt_trait_prior_mstep(static_cast<float>(gbar), m);
+        CHECK(close(q, q0, 2e-2), "sampled: q=%g vs %g", q, q0);
+    }
+
+    // boundaries: gbar at 1/m and at 1 stay inside (0, 1)
+    {
+        const float lo = mt_trait_prior_mstep(0.25f, 4);
+        const float hi = mt_trait_prior_mstep(1.f, 4);
+        CHECK(lo > 0.f && lo < 1e-3f, "lo %g", lo);
+        CHECK(hi < 1.f && hi > 1.f - 1e-3f, "hi %g", hi);
+    }
+}
+
+// pi0 = 0: classic SuSiE, alpha sums to one
+static void
+test_zero_null_weight()
+{
+    MatF lbf(3, 2);
+    lbf << 1.f, 0.f, -2.f, 3.f, 0.f, 0.f;
+    VecF log_bf(3), alpha(3);
+    MatF gamma(3, 2);
+    mt_single_effect(lbf, 0.5f, 0.f, log_bf, alpha, gamma);
+    CHECK(close(alpha.sum(), 1., 1e-5), "alpha sum %g", alpha.sum());
+    const double z = std::exp(log_bf(0)) + std::exp(log_bf(1)) +
+        std::exp(log_bf(2));
+    CHECK(close(alpha(0), std::exp(log_bf(0)) / z, 1e-5),
+          "alpha %g",
+          alpha(0));
+}
+
+int
+main()
+{
+    test_enumeration();
+    test_single_trait();
+    test_extremes();
+    test_null_bf_vanishes();
+    test_null_weight();
+    test_trait_prior_mstep();
+    test_zero_null_weight();
+    if (n_fail > 0) {
+        std::fprintf(stderr, "%d check(s) failed\n", n_fail);
+        return 1;
+    }
+    std::printf("all tests passed\n");
+    return 0;
+}

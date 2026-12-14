@@ -9,7 +9,9 @@
 //' @param min_iter   minimum iterations
 //' @param tol        tolerance
 //' @param prior_var  prior variance
-//' @param lodds_cutoff log-odds cutoff in trait selection steps
+//' @param trait_prior prior probability `q` that an effect acts on a trait
+//' @param null_prior prior probability that an effect is absent
+//' @param update_trait_prior estimate `q` by empirical Bayes
 //' @param min_pip_cutoff minimum PIP cutoff in building credible sets
 //' @param full_stat keep full statistics
 //' @param local_residual locally calculate residuals
@@ -20,7 +22,13 @@
 //' \item{alpha}{Posterior probability of variant across `p x level`}
 //' \item{resid.var}{residual variance `level x traits`}
 //' \item{prior.var}{prior variance `1 x traits`}
-//' \item{log.odds}{log-odds ratio `level x traits`}
+//' \item{alpha.p}{`p x level` probability that the effect is variable j;
+//'  each column sums to one minus the probability of no effect}
+//' \item{alpha.m}{`level x traits` probability that the effect acts on the
+//'  trait}
+//' \item{gamma}{a list of `p x m` probabilities that trait t is affected,
+//'  given variable j}
+//' \item{trait.prior}{trait prior `q` at the end of fitting}
 //' \item{mu}{a list of `p x m` mean parameters}
 //' \item{var}{a list of `p x m` variance parameters}
 //' \item{lbf}{a list of `p x m` log-Bayes Factors}
@@ -36,12 +44,13 @@
 //' \item{variant}{variant indexes `[1 .. p]`}
 //' \item{trait}{trait indexes `[1 .. m]`}
 //' \item{level}{levels `[1 .. L]`}
-//' \item{alpha}{shared PIP}
+//' \item{alpha}{probability that the effect is variable j and acts on the
+//'  trait}
+//' \item{gamma}{probability that the trait is affected, given variable j}
 //' \item{mean}{univariate mean}
 //' \item{var}{univariate var}
 //' \item{z}{univariate z-score}
 //' \item{lfsr}{local false sign rate}
-//' \item{lodds}{log-odds ratio}
 //'
 // [[Rcpp::export]]
 Rcpp::List
@@ -53,71 +62,59 @@ fit_mt_susie(const Rcpp::NumericMatrix x,
              const double coverage = .9,
              const double tol = 1e-4,
              const double prior_var = 0.1,
-             const double lodds_cutoff = 0,
+             const double trait_prior = 0.5,
+             const double null_prior = 0.5,
              Rcpp::Nullable<double> min_pip_cutoff = R_NilValue,
              const bool full_stat = true,
              const bool local_residual = false,
-             const bool update_prior = false)
+             const bool update_prior = false,
+             const bool update_trait_prior = false)
 {
+    ASSERT_RETL(valid_priors(trait_prior, null_prior),
+                "need 0 < trait_prior < 1 and 0 <= null_prior < 1");
 
-    shared_regression_t model(y.rows(), y.cols(), x.cols(), levels, prior_var);
-    shared_effect_stat_t stat(x.cols(), y.cols());
-    set_prior_var(stat, prior_var);
-
-    const Mat xx = Rcpp::as<Mat>(x), yy = Rcpp::as<Mat>(y);
-
+    const Mat xx = finite_or_zero(Rcpp::as<Mat>(x));
+    const Mat yy = Rcpp::as<Mat>(y);
     ASSERT_RETL(yy.rows() == xx.rows(),
                 "y and x have different numbers of rows");
 
-    std::vector<Scalar> score;
-    score.reserve(max_iter + 1);
+    shared_regression_t model(yy.rows(),
+                              yy.cols(),
+                              xx.cols(),
+                              levels,
+                              prior_var,
+                              trait_prior,
+                              null_prior);
+    shared_effect_stat_t stat(xx.cols(), yy.cols());
 
-    ////////////////////////////////
-    // Iterative Bayesian updates //
-    ////////////////////////////////
+    std::vector<Scalar> score;
+    score.reserve(max_iter);
 
     for (Index iter = 0; iter < max_iter; ++iter) {
-
-        Scalar curr;
-        curr = update_shared_regression(model,
-                                        stat,
-                                        xx,
-                                        yy,
-                                        local_residual,
-                                        update_prior);
-
-        if (iter > min_iter) {
-            Scalar prev = score.at(score.size() - 1);
-            Scalar diff = std::abs(prev - curr) / (std::abs(curr) + 1e-8);
-            if (diff < tol) {
-                score.emplace_back(curr);
-                TLOG("Converged at " << iter << ", " << curr);
-                break;
-            }
+        score.emplace_back(update_shared_regression(model,
+                                                    stat,
+                                                    xx,
+                                                    yy,
+                                                    local_residual,
+                                                    update_prior,
+                                                    update_trait_prior));
+        if (has_converged(score, iter, min_iter, tol)) {
+            TLOG("Converged at " << iter << ", " << score.back());
+            break;
         }
-        TLOG("mtSusie [" << iter << "] " << curr);
-        score.emplace_back(curr);
-
-        try {
-            Rcpp::checkUserInterrupt();
-        } catch (Rcpp::internal::InterruptedException e) {
-            WLOG("Interruption by the user at t=" << iter);
+        TLOG("mtSusie [" << iter << "] " << score.back());
+        if (user_interrupted(iter)) {
             break;
         }
     }
 
-    TLOG("Exporting model estimation results");
-
     Rcpp::List ret = mt_susie_output(model, full_stat);
-
-    TLOG("Sorting credible sets");
-    const Scalar _pip_cutoff = min_pip_cutoff.isNotNull() ?
-        Rcpp::as<Scalar>(min_pip_cutoff) :
-        (1. / static_cast<Scalar>(xx.cols()));
-
-    ret["cs"] = mt_susie_credible_sets(model, coverage, _pip_cutoff);
+    ret["cs"] = mt_susie_credible_sets(model,
+                                       coverage,
+                                       pip_cutoff_or_default(min_pip_cutoff,
+                                                             xx.cols()));
     ret["score"] = score;
-    ret["fitted"] = model_fitted(model);
+    ret["fitted"] = model.fitted_nm;
     ret["residuals"] = model_residuals(model, yy);
 
     TLOG("Done");

@@ -11,17 +11,19 @@
 #' @param tol tolerance level check convergence (default: 1e-8)
 #' @param coverage targeted PIP coverage per each level (default: 0.9)
 #' @param min.pip.cutoff min PIP to report (default: 1/p)
-#' @param prior.var prior level variance (default: 1e-2)
+#' @param prior.var prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)
 #' @param output.full.stat output every bit of the results (default: FALSE)
 #' @param local.residual calculate residual variance locally (default: FALSE)
 #' @param update.prior update prior variance (default: TRUE)
+#' @param null.prior prior probability that a level carries no effect (default: 0, classic SuSiE)
 #'
 #' @return a list of mtSusie estimates
 #' 
 #' \item{alpha}{Posterior probability of variant across `p x level`}
 #' \item{resid.var}{residual variance `level x traits`}
 #' \item{prior.var}{prior variance `1 x traits`}
-#' \item{log.odds}{log-odds ratio `level x traits`}
+#' \item{alpha.m}{probability that each level acts on each trait `level x traits`}
+#' \item{gamma}{a list of `p x m` probabilities that the trait is affected, given the variant}
 #' \item{mu}{a list of `p x m` mean parameters}
 #' \item{var}{a list of `p x m` variance parameters}
 #' \item{lbf}{a list of `p x m` log-Bayes Factors}
@@ -37,12 +39,13 @@
 #' \item{variants}{variant indexes `[1 .. p]`}
 #' \item{traits}{trait indexes `[1 .. m]`}
 #' \item{levels}{levels `[1 .. L]`}
-#' \item{alpha}{shared PIP}
+#' \item{alpha}{probability that the level is the variant and acts on the trait}
+#' \item{gamma}{probability that the trait is affected, given the variant}
 #' \item{mean}{univariate mean}
 #' \item{var}{univariate var}
 #' \item{z}{univariate z-score}
 #' \item{lfsr}{local false sign rate}
-#' \item{lodds}{log-odds ratio}
+#' \item{level.prob}{probability that the level carries an effect; filter on it to drop empty levels}
 #' \item{interaction}{interacting column index (if W!=NULL)}
 #'
 #' @export
@@ -56,7 +59,8 @@ susie_cs <- function(X, Y, L = 5,
                      prior.var = 1e-2,
                      output.full.stat = FALSE,
                      local.residual = FALSE,
-                     update.prior = TRUE){
+                     update.prior = TRUE,
+                     null.prior = 0){
 
     message("Fitting Susie ...")
 
@@ -70,7 +74,8 @@ susie_cs <- function(X, Y, L = 5,
                           min_pip_cutoff = min.pip.cutoff,
                           full_stat = output.full.stat,
                           local_residual = local.residual,
-                          update_prior = update.prior)
+                          update_prior = update.prior,
+                          null_prior = null.prior)
 
     ret <- .temp$cs
 
@@ -86,7 +91,8 @@ susie_cs <- function(X, Y, L = 5,
                                   min_pip_cutoff = min.pip.cutoff,
                                   full_stat = output.full.stat,
                                   local_residual = local.residual,
-                                  update_prior = update.prior)
+                                  update_prior = update.prior,
+                                  null_prior = null.prior)
 
             ret.j <- .temp$cs
             nn.j <- max(sapply(ret.j, length))
@@ -115,8 +121,11 @@ susie_cs <- function(X, Y, L = 5,
 #' @param tol tolerance level check convergence (default: 1e-8)
 #' @param coverage targeted PIP coverage per each level (default: 0.9)
 #' @param min.pip.cutoff min PIP to report (default: 1/p)
-#' @param prior.var prior level variance (default: 1e-2)
+#' @param prior.var prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)
 #' @param update.prior update prior variance (default: TRUE)
+#' @param trait.prior prior probability `q` that an effect acts on a trait (default: 0.5)
+#' @param null.prior prior probability that an effect is absent (default: 0.5)
+#' @param update.trait.prior estimate trait.prior by empirical Bayes (default: FALSE)
 #' @param output.full.stat output every bit of the results (default: FALSE)
 #' @param local.residual calculate residual variance locally (default: FALSE)
 #'
@@ -125,7 +134,8 @@ susie_cs <- function(X, Y, L = 5,
 #' \item{alpha}{Posterior probability of variant across `p x level`}
 #' \item{resid.var}{residual variance `level x traits`}
 #' \item{prior.var}{prior variance `1 x traits`}
-#' \item{log.odds}{log-odds ratio `level x traits`}
+#' \item{alpha.m}{probability that each level acts on each trait `level x traits`}
+#' \item{gamma}{a list of `p x m` probabilities that the trait is affected, given the variant}
 #' \item{mu}{a list of `p x m` mean parameters}
 #' \item{var}{a list of `p x m` variance parameters}
 #' \item{lbf}{a list of `p x m` log-Bayes Factors}
@@ -141,12 +151,13 @@ susie_cs <- function(X, Y, L = 5,
 #' \item{variant}{variant indexes `[1 .. p]`}
 #' \item{trait}{trait indexes `[1 .. m]`}
 #' \item{level}{levels `[1 .. L]`}
-#' \item{alpha}{shared PIP}
+#' \item{alpha}{probability that the level is the variant and acts on the trait}
+#' \item{gamma}{probability that the trait is affected, given the variant}
 #' \item{mean}{univariate mean}
 #' \item{var}{univariate var}
 #' \item{z}{univariate z-score}
 #' \item{lfsr}{local false sign rate}
-#' \item{lodds}{log-odds ratio}
+#' \item{level.prob}{probability that the level carries an effect; filter on it to drop empty levels}
 #' 
 #' @import Rcpp
 #' @import RcppEigen
@@ -162,7 +173,10 @@ mt_susie <- function(X, Y, L=5,
                      prior.var = 1e-2,
                      output.full.stat = FALSE,
                      local.residual = FALSE,
-                     update.prior = TRUE) {
+                     update.prior = TRUE,
+                     trait.prior = 0.5,
+                     null.prior = 0.5,
+                     update.trait.prior = FALSE) {
 
     message("Fitting mtSusie ...")
 
@@ -175,7 +189,10 @@ mt_susie <- function(X, Y, L=5,
                         min_pip_cutoff = min.pip.cutoff,
                         full_stat = output.full.stat,
                         local_residual = local.residual,
-                        update_prior = update.prior)
+                        update_prior = update.prior,
+                        trait_prior = trait.prior,
+                        null_prior = null.prior,
+                        update_trait_prior = update.trait.prior)
 
     message("Done")
     return(ret)
@@ -198,8 +215,10 @@ mt_susie <- function(X, Y, L=5,
 #' @param coverage targeted PIP coverage per each level (default: 0.9)
 #' @param min.pip.cutoff min PIP to report (default: 1/p)
 #' 
-#' @param prior.var prior level variance (default: 1e-2)
+#' @param prior.var prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)
 #' @param update.prior update prior variance (default: TRUE)
+#' @param trait.prior prior probability `q` that an effect acts on a trait (default: 0.5)
+#' @param null.prior prior probability that an effect is absent (default: 0.5)
 #' @param output.full.stat output every bit of the results (default: FALSE)
 #' @param local.residual calculate residual variance locally (default: FALSE)
 #'
@@ -208,7 +227,8 @@ mt_susie <- function(X, Y, L=5,
 #' \item{alpha}{Posterior probability of variant across `p x level`}
 #' \item{resid.var}{residual variance `level x traits`}
 #' \item{prior.var}{prior variance `1 x traits`}
-#' \item{log.odds}{log-odds ratio `level x traits`}
+#' \item{alpha.m}{probability that each level acts on each trait `level x traits`}
+#' \item{gamma}{a list of `p x m` probabilities that the trait is affected, given the variant}
 #' \item{mu}{a list of `p x m` mean parameters}
 #' \item{var}{a list of `p x m` variance parameters}
 #' \item{lbf}{a list of `p x m` log-Bayes Factors}
@@ -224,12 +244,13 @@ mt_susie <- function(X, Y, L=5,
 #' \item{variant}{variant indexes `[1 .. p]`}
 #' \item{trait}{trait indexes `[1 .. m]`}
 #' \item{level}{levels `[1 .. L]`}
-#' \item{alpha}{shared PIP}
+#' \item{alpha}{probability that the level is the variant and acts on the trait}
+#' \item{gamma}{probability that the trait is affected, given the variant}
 #' \item{mean}{univariate mean}
 #' \item{var}{univariate var}
 #' \item{z}{univariate z-score}
 #' \item{lfsr}{local false sign rate}
-#' \item{lodds}{log-odds ratio}
+#' \item{level.prob}{probability that the level carries an effect; filter on it to drop empty levels}
 #' \item{interaction}{interacting column index}
 #' 
 #' @import Rcpp
@@ -249,7 +270,9 @@ mt_susie_inter <- function(X, Y, W,
                            prior.var = 1e-2,
                            output.full.stat = FALSE,
                            local.residual = FALSE,
-                           update.prior = TRUE) {
+                           update.prior = TRUE,
+                           trait.prior = 0.5,
+                           null.prior = 0.5) {
 
     message("Fitting mtSusie ...")
 
@@ -264,7 +287,9 @@ mt_susie_inter <- function(X, Y, W,
                                     prior_var = prior.var,
                                     min_pip_cutoff = min.pip.cutoff,
                                     full_stat = output.full.stat,
-                                    local_residual = local.residual)
+                                    local_residual = local.residual,
+                                    trait_prior = trait.prior,
+                                    null_prior = null.prior)
 
     message("Done")
     return(ret)

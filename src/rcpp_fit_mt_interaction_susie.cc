@@ -12,6 +12,8 @@
 //' @param min_iter         minimum iterations
 //' @param tol              tolerance
 //' @param prior_var        prior variance
+//' @param trait_prior      prior probability `q` that an effect acts on a trait
+//' @param null_prior       prior probability that an effect is absent
 //' @param min_pip_cutoff   minimum PIP cutoff in building credible sets
 //' @param full_stat        keep full statistics
 //' @param local_residual   locally calculate residuals
@@ -22,7 +24,12 @@
 //' \item{alpha}{Posterior probability of variant across `p x level`}
 //' \item{resid.var}{residual variance `level x traits`}
 //' \item{prior.var}{prior variance `1 x traits`}
-//' \item{log.odds}{log-odds ratio `level x traits`}
+//' \item{alpha.p}{`p x level` probability that the effect is variable j;
+//'  each column sums to one minus the probability of no effect}
+//' \item{alpha.m}{`level x traits` probability that the effect acts on the
+//'  trait}
+//' \item{gamma}{a list of `p x m` probabilities that trait t is affected,
+//'  given variable j}
 //' \item{mu}{a list of `p x m` mean parameters}
 //' \item{var}{a list of `p x m` variance parameters}
 //' \item{lbf}{a list of `p x m` log-Bayes Factors}
@@ -38,12 +45,13 @@
 //' \item{variant}{variant indexes `[1 .. p]`}
 //' \item{trait}{trait indexes `[1 .. m]`}
 //' \item{level}{levels `[1 .. L]`}
-//' \item{alpha}{shared PIP}
+//' \item{alpha}{probability that the effect is variable j and acts on the
+//'  trait}
+//' \item{gamma}{probability that the trait is affected, given variable j}
 //' \item{mean}{univariate mean}
 //' \item{var}{univariate var}
 //' \item{z}{univariate z-score}
 //' \item{lfsr}{local false sign rate}
-//' \item{lodds}{log-odds ratio}
 //' \item{interaction}{interacting column index}
 //'
 // [[Rcpp::export]]
@@ -59,217 +67,123 @@ fit_mt_interaction_susie(const Rcpp::NumericMatrix x,
                          const double coverage = .9,
                          const double tol = 1e-4,
                          const double prior_var = 0.1,
+                         const double trait_prior = 0.5,
+                         const double null_prior = 0.5,
                          Rcpp::Nullable<double> min_pip_cutoff = R_NilValue,
                          const bool full_stat = true,
                          const bool local_residual = false,
                          const bool update_prior = false)
 {
+    ASSERT_RETL(valid_priors(trait_prior, null_prior),
+                "need 0 < trait_prior < 1 and 0 <= null_prior < 1");
+    ASSERT_RETL(levels_per_wx > 0, "at least one level per W*X term");
 
-    const Mat xx = Rcpp::as<Mat>(x), yy = Rcpp::as<Mat>(y);
-    const Mat ww = Rcpp::as<Mat>(w);
-
+    const Mat xx = finite_or_zero(Rcpp::as<Mat>(x));
+    const Mat ww = finite_or_zero(Rcpp::as<Mat>(w));
+    const Mat yy = Rcpp::as<Mat>(y);
     ASSERT_RETL(ww.rows() == xx.rows(),
                 "w and x have different numbers of rows");
     ASSERT_RETL(yy.rows() == xx.rows(),
                 "y and x have different numbers of rows");
 
-    ASSERT_RETL(levels_per_wx > 0, "at least one per W*X term");
-    ASSERT_RETL(levels_per_x >= 0, "non-negative per X term");
-    ASSERT_RETL(levels_per_w >= 0, "non-negative one per W term");
+    const Index n = yy.rows(), m = yy.cols();
+    const Index K = ww.cols();
 
-    Mat Y = yy;                   // a working response matrix
-    Mat WX(xx.rows(), xx.cols()); // temporary w[i,k] * x[i,j]
-    WX.setZero();
+    shared_regression_t
+        model_w(n, m, K, levels_per_w, prior_var, trait_prior, null_prior);
+    shared_effect_stat_t stat_w(K, m);
 
-    shared_regression_t model_w(Y.rows(),     //
-                                Y.cols(),     // Y ~ W
-                                ww.cols(),    //
-                                levels_per_w, //
-                                prior_var);
+    shared_regression_t model_x(n,
+                                m,
+                                xx.cols(),
+                                levels_per_x,
+                                prior_var,
+                                trait_prior,
+                                null_prior);
+    shared_effect_stat_t stat_x(xx.cols(), m);
 
-    shared_effect_stat_t stat_w(ww.cols(), yy.cols());
-    set_prior_var(stat_w, prior_var);
+    // level l * K + k is the l-th effect of the interaction with W[, k]
+    shared_regression_t model_wx(n,
+                                 m,
+                                 xx.cols(),
+                                 levels_per_wx * K,
+                                 prior_var,
+                                 trait_prior,
+                                 null_prior);
+    shared_effect_stat_t stat_wx(xx.cols(), m);
 
-    shared_regression_t model_x(Y.rows(),     //
-                                Y.cols(),     // Y ~ X
-                                xx.cols(),    //
-                                levels_per_x, //
-                                prior_var);
-
-    shared_effect_stat_t stat_x(xx.cols(), yy.cols());
-    set_prior_var(stat_x, prior_var);
-
-    const std::size_t wx_levels = levels_per_wx * ww.cols();
-
-    shared_regression_t model_wx(Y.rows(),  //
-                                 Y.cols(),  // Y ~ X
-                                 xx.cols(), //
-                                 wx_levels, //
-                                 prior_var);
-
-    shared_effect_stat_t stat_wx(xx.cols(), yy.cols());
-    set_prior_var(stat_wx, prior_var);
+    Mat Y(n, m);          // response with the other two models removed
+    Mat WX(n, xx.cols()); // x[i,j] * w[i,k] for the current k
 
     std::vector<Scalar> score_vec;
     score_vec.reserve(max_iter);
 
     for (Index iter = 0; iter < max_iter; ++iter) {
 
-        //////////////////////////
-        // 1. Regress out Y ~ W //
-        //////////////////////////
+        // 1. Y ~ W
+        Y = yy - model_x.fitted_nm - model_wx.fitted_nm;
+        update_shared_regression(model_w, stat_w, ww, Y, false, update_prior);
+
+        // 2. Y ~ X
+        Y = yy - model_w.fitted_nm - model_wx.fitted_nm;
+        update_shared_regression(model_x, stat_x, xx, Y, false, update_prior);
+
+        // 3. Y ~ X * W; the score tracks this part only
+        Y = yy - model_w.fitted_nm - model_x.fitted_nm;
         Scalar score = 0.;
-        {
-            Y = yy - model_x.fitted_nm - model_wx.fitted_nm;
-
-            for (Index l = 0; l < levels_per_w; ++l) { //
-                discount_model_stat(model_w,           // a. discount model stat
-                                    ww,                //
-                                    Y,                 //
-                                    l);                //
-                                                       //
-                score += SER(ww,                 // b. update sufficient stat
-                             model_w.partial_nm, //   - partial prediction
-                             model_w.residvar_m, //   - residual variance
-                             model_w.get_v0(l),  //   - prior variance
-                             stat_w,             //   - statistics
-                             update_prior);      //
-                                                 //
-                update_model_stat(model_w,       // c. Put back the new stats
-                                  ww,            // design matrix
-                                  stat_w,        // new stat
-                                  l);            // level l
-            }
-
-            calibrate_residual_variance(model_w, Y);
-        } // end of Y ~ W
-
-        //////////////////////////
-        // 2. Regress out Y ~ X //
-        //////////////////////////
-        {
-            Y = yy - model_w.fitted_nm - model_wx.fitted_nm;
-
-            for (Index l = 0; l < levels_per_x; ++l) { //
-                discount_model_stat(model_x,           // a. discount model stat
-                                    xx,                //
-                                    Y,                 //
-                                    l);                //
-                                                       //
-                score += SER(xx,                 // b. update sufficient stat
-                             model_x.partial_nm, //   - partial prediction
-                             model_x.residvar_m, //   - residual variance
-                             model_x.get_v0(l),  //   - prior variance
-                             stat_x,             //   - statistics
-                             update_prior);      //
-                                                 //
-                update_model_stat(model_x,       // c. Put back the new stats
-                                  xx,            // design matrix
-                                  stat_x,        // new stat
-                                  l);            // level l
-            }
-            calibrate_residual_variance(model_x, Y);
-        } // end of Y ~ X
-
-        //////////////////////////
-        // 3. Regress Y ~ X * W //
-        //////////////////////////
-        {
-            Y = yy - model_w.fitted_nm - model_x.fitted_nm;
-            score = 0.;
-
-            Index i = 0;
-            for (Index l = 0; l < levels_per_wx; ++l) {
-                for (Index k = 0; k < ww.cols(); ++k) {
-                    /////////////////////////////
-                    // construct temporary WX  //
-                    /////////////////////////////
-
-                    WX.setZero();
-                    WX = xx.array().colwise() * ww.col(k).array();
-
-                    discount_model_stat(model_wx,     // a. discount stat
-                                        WX,           //
-                                        Y,            //
-                                        i);           //
-                                                      //
-                    score += SER(WX,                  // b. update stat
-                                 model_wx.partial_nm, // partial prediction
-                                 model_wx.residvar_m, // residual variance
-                                 model_wx.get_v0(i),  // prior variance
-                                 stat_wx,             // statistics
-                                 update_prior);       //
-                                                      //
-                    update_model_stat(model_wx,       // c. Put back the updated
-                                      WX,             // design matrix
-                                      stat_wx,        // new stat
-                                      i);             // level i
-                }
-            }
-            ++i;
-            calibrate_residual_variance(model_wx, Y);
-        } // end of Y ~ W * X
-
-        if (iter > min_iter) {
-            Scalar prev = score_vec.at(score_vec.size() - 1);
-            Scalar diff = std::abs(prev - score) / (std::abs(score) + 1e-8);
-            if (diff < tol) {
-                score_vec.emplace_back(score);
-                TLOG("Converged at " << iter << ", " << score);
-                break;
+        for (Index k = 0; k < K; ++k) {
+            WX = xx.array().colwise() * ww.col(k).array();
+            for (Index l = 0; l < static_cast<Index>(levels_per_wx); ++l) {
+                score += update_effect(model_wx,
+                                       stat_wx,
+                                       WX,
+                                       Y,
+                                       l * K + k,
+                                       false,
+                                       update_prior);
             }
         }
+        calibrate_residual_variance(model_wx, Y);
 
-        TLOG("mtSusie [" << iter << "] " << score);
         score_vec.emplace_back(score);
-
-        try {
-            Rcpp::checkUserInterrupt();
-        } catch (Rcpp::internal::InterruptedException e) {
-            WLOG("Interruption by the user at t=" << iter);
+        if (has_converged(score_vec, iter, min_iter, tol)) {
+            TLOG("Converged at " << iter << ", " << score);
+            break;
+        }
+        TLOG("mtSusie [" << iter << "] " << score);
+        if (user_interrupted(iter)) {
             break;
         }
     }
 
-    TLOG("Exporting model estimation results");
+    const Scalar pip_cutoff = pip_cutoff_or_default(min_pip_cutoff, xx.cols());
 
     Rcpp::List ret = mt_susie_output(model_wx, full_stat);
+    ret["cs.x"] = mt_susie_credible_sets(model_x, coverage, pip_cutoff);
+    ret["cs.w"] = mt_susie_credible_sets(model_w, coverage, pip_cutoff);
 
-    TLOG("Sorting credible sets");
-
-    const Scalar _pip_cutoff = min_pip_cutoff.isNotNull() ?
-        Rcpp::as<Scalar>(min_pip_cutoff) :
-        (1. / static_cast<Scalar>(xx.cols()));
-
-    ret["cs.x"] = mt_susie_credible_sets(model_x, coverage, _pip_cutoff);
-    ret["cs.w"] = mt_susie_credible_sets(model_w, coverage, _pip_cutoff);
-
+    // W column of each interaction level (1-based)
     std::vector<int> inter_names;
-    {
-        for (Index l = 0; l < levels_per_wx; ++l) {
-            for (Index k = 0; k < ww.cols(); ++k) {
-                inter_names.emplace_back(k + 1);
-            }
-        }
-        ret["interaction"] = inter_names;
+    for (Index i = 0; i < model_wx.lvl; ++i) {
+        inter_names.emplace_back(i % K + 1);
     }
+    ret["interaction"] = inter_names;
 
     Rcpp::List cs_inter =
-        mt_susie_credible_sets(model_wx, coverage, _pip_cutoff);
+        mt_susie_credible_sets(model_wx, coverage, pip_cutoff);
     {
-        auto level_vec = Rcpp::as<std::vector<int>>(cs_inter["level"]);
-        std::vector<int> _out;
-        _out.reserve(level_vec.size());
-        for (int l : level_vec) {
-            const int j = l - 1; // zero-baased
-            _out.emplace_back(inter_names.at(j));
+        const auto level_vec = Rcpp::as<std::vector<int>>(cs_inter["level"]);
+        std::vector<int> cs_names;
+        cs_names.reserve(level_vec.size());
+        for (const int l : level_vec) {
+            cs_names.emplace_back(inter_names.at(l - 1));
         }
-        cs_inter["interaction"] = _out;
+        cs_inter["interaction"] = cs_names;
     }
 
     ret["cs.wx"] = cs_inter;
     ret["score"] = score_vec;
-    ret["fitted"] = model_fitted(model_wx);
+    ret["fitted"] = model_wx.fitted_nm;
     ret["residuals"] = model_residuals(model_wx, yy);
 
     TLOG("Done");

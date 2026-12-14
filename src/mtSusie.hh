@@ -49,8 +49,9 @@ using IntMat = typename Eigen::
 using IntVec = typename Eigen::Matrix<std::ptrdiff_t, Eigen::Dynamic, 1>;
 
 #include "mtSusie_util.hh"
-#include "mtSusie_rcpp_util.hh"
+#include "mtSusie_mt_bf.hh"
 #include "mtSusie_shared_effect.hh"
 #include "mtSusie_regression.hh"
+#include "mtSusie_rcpp_util.hh"
 
 #endif

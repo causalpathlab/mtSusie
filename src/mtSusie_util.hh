@@ -9,14 +9,6 @@ colsum_safe(const Eigen::MatrixBase<T> &X, Eigen::MatrixBase<Ret> &ret)
     ret.derived() = X.unaryExpr(op).colwise().sum();
 }
 
-template <typename T, typename Ret>
-void
-rowsum_safe(const Eigen::MatrixBase<T> &X, Eigen::MatrixBase<Ret> &ret)
-{
-    inf_zero_op<Mat> op;
-    ret.derived() = X.unaryExpr(op).rowwise().sum();
-}
-
 template <typename T>
 Scalar
 sum_safe(const Eigen::MatrixBase<T> &X)
@@ -44,13 +36,13 @@ XtY_safe(const Eigen::MatrixBase<T1> &X,
     XY_safe(X.transpose(), Y, ret);
 }
 
+// copy of X with non-finite entries (missing values) set to zero
 template <typename T>
-void
-softmax_safe(const Eigen::MatrixBase<T> &logits, Eigen::MatrixBase<T> &prob)
+Mat
+finite_or_zero(const Eigen::MatrixBase<T> &X)
 {
-    const Scalar maxlogits = logits.maxCoeff();
-    prob.derived() = (logits.array() - maxlogits).exp().matrix();
-    prob.derived() /= prob.sum();
+    inf_zero_op<Mat> op;
+    return X.unaryExpr(op);
 }
 
 #endif

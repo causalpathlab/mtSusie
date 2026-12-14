@@ -1,315 +1,232 @@
 #ifndef MTSUSIE_REGRESSION_HH_
 #define MTSUSIE_REGRESSION_HH_
 
+// Posterior of one fitted single effect (level l)
+struct effect_level_t {
+    effect_level_t(const Index n, const Index p, const Index m)
+        : mean(Mat::Zero(p, m))
+        , var(Mat::Ones(p, m))
+        , z(Mat::Zero(p, m))
+        , lbf(Mat::Zero(p, m))
+        , gamma(Mat::Zero(p, m))
+        , fitted(Mat::Zero(n, m))
+    {
+    }
+
+    Mat mean;   // p x m, E[b | I = j, trait t affected]
+    Mat var;    // p x m, V[b | I = j, trait t affected]
+    Mat z;      // p x m, z-scores on the partial residuals
+    Mat lbf;    // p x m, per-trait log Bayes factors
+    Mat gamma;  // p x m, P(trait t affected | I = j)
+    Mat fitted; // n x m, X E[b]
+};
+
+// Sum of L multi-trait single effects
 struct shared_regression_t {
 
-    using mat_vec_t = std::vector<Mat>;
-
     using RowVec = typename Eigen::internal::plain_row_type<Mat>::type;
-    using ColVec = typename Eigen::internal::plain_col_type<Mat>::type;
 
     explicit shared_regression_t(const Index num_sample,
                                  const Index num_output,
                                  const Index num_feature,
                                  const Index levels,
-                                 const Scalar vv)
+                                 const Scalar vv,
+                                 const Scalar q = .5,
+                                 const Scalar pi0 = .5)
         : n(num_sample)
         , m(num_output)
         , p(num_feature)
         , lvl(levels)
-        , shared_pip_pl(num_feature, levels)
-        , shared_pip_lm(levels, num_output)
-        , fitted_nm(num_sample, num_output)
-        , residvar_m(num_output)
-        , partial_nm(num_sample, num_output)
-        , residuals_nm(num_sample, num_output)
-        , prior_var(levels)
-        , temp_m(1, num_output)
-        , temp2_m(1, num_output)
-        , lodds_lm(levels, num_output)
-        , lfsr_lm(levels, num_output)
+        , shared_pip_pl(Mat::Zero(p, lvl))
+        , shared_pip_lm(Mat::Zero(lvl, m))
+        , fitted_nm(Mat::Zero(n, m))
+        , partial_nm(Mat::Zero(n, m))
+        , residvar_m(RowVec::Ones(m))
+        , prior_var(RowVec::Constant(lvl, vv))
+        , lfsr_lm(Mat::Ones(lvl, m))
+        , trait_prior(q)
+        , null_prior(pi0)
     {
-        shared_pip_pl.setConstant(1. / static_cast<Scalar>(p));
-        shared_pip_lm.setZero();
-        fitted_nm.setZero();
-        residvar_m.setOnes();
-        prior_var.setConstant(vv);
-        lfsr_lm.setOnes();
-
-        fill_mat_vec(mu_pm_list, lvl, p, m);
-        fill_mat_vec(var_pm_list, lvl, p, m);
-        fill_mat_vec(z_pm_list, lvl, p, m);
-        fill_mat_vec(lbf_pm_list, lvl, p, m);
-
-        for (std::size_t l = 0; l < lvl; ++l) {
-            _get(mu_pm_list, l).setZero();
-            _get(z_pm_list, l).setZero();
-            _get(lbf_pm_list, l).setZero();
-            _get(var_pm_list, l).setOnes();
+        effects.reserve(lvl);
+        for (Index l = 0; l < lvl; ++l) {
+            effects.emplace_back(n, p, m);
         }
     }
 
     const Index n, m, p, lvl;
 
-    Mat shared_pip_pl;
-    Mat shared_pip_lm;
-    Mat fitted_nm;
-    RowVec residvar_m;
-    Mat partial_nm;
-    Mat residuals_nm;
-    RowVec prior_var;
-    RowVec temp_m;
-    RowVec temp2_m;
-    Mat lodds_lm;
-    Mat lfsr_lm;
+    Mat shared_pip_pl;  // p x L, P(I_l = j)
+    Mat shared_pip_lm;  // L x m, P(effect l acts on trait t)
+    Mat fitted_nm;      // n x m, sum of the effects' fitted values
+    Mat partial_nm;     // n x m, partial residuals of the current effect
+    RowVec residvar_m;  // 1 x m, residual variance per trait
+    RowVec prior_var;   // 1 x L, prior variance per effect
+    Mat lfsr_lm;        // L x m, local false sign rate
+    Scalar trait_prior; // q, prior probability that a trait is affected
+    Scalar null_prior;  // pi0, prior probability of no effect
 
-    mat_vec_t mu_pm_list;
-    mat_vec_t var_pm_list;
-    mat_vec_t z_pm_list;
-    mat_vec_t lbf_pm_list;
+    std::vector<effect_level_t> effects;
 
-    Mat &get_mean(Index l) { return _get(mu_pm_list, l); }
-    Mat &get_var(Index l) { return _get(var_pm_list, l); }
-    Mat &get_z(Index l) { return _get(z_pm_list, l); }
-    Mat &get_lbf(Index l) { return _get(lbf_pm_list, l); }
-
-    template <typename Derived>
-    void set_mean(Index l, const Eigen::MatrixBase<Derived> &x)
+    // one p x m matrix per level, e.g. collect(&effect_level_t::mean)
+    std::vector<Mat> collect(Mat effect_level_t::*field) const
     {
-        _set(mu_pm_list, l, x);
-    }
-    template <typename Derived>
-    void set_var(Index l, const Eigen::MatrixBase<Derived> &x)
-    {
-        _set(var_pm_list, l, x);
-    }
-
-    template <typename Derived>
-    void set_z(Index l, const Eigen::MatrixBase<Derived> &x)
-    {
-        _set(z_pm_list, l, x);
-    }
-
-    template <typename Derived>
-    void set_lbf(Index l, const Eigen::MatrixBase<Derived> &x)
-    {
-        _set(lbf_pm_list, l, x);
-    }
-
-    Scalar get_v0(Index l)
-    {
-#ifdef DEBUG
-        check_lvl(l);
-#endif
-        return prior_var(l);
-    }
-
-    struct max_pnorm_op_t {
-        explicit max_pnorm_op_t() { }
-        Scalar operator()(const Scalar &m, const Scalar &v) const
-        {
-            Scalar pr = R::pnorm(0, m, std::sqrt(v), true, false);
-            if (pr < .5) {
-                pr = 1. - pr;
-            }
-            return pr;
+        std::vector<Mat> ret;
+        ret.reserve(lvl);
+        for (const auto &e : effects) {
+            ret.emplace_back(e.*field);
         }
-    } max_pnorm_op;
-
-private:
-    inline Mat &_get(mat_vec_t &vec, Index l)
-    {
-#ifdef DEBUG
-        check_lvl(l);
-#endif
-        return vec.at(l);
-    }
-    template <typename Derived>
-    inline void
-    _set(mat_vec_t &vec, Index l, const Eigen::MatrixBase<Derived> &x)
-    {
-#ifdef DEBUG
-        check_lvl(l);
-#endif
-        vec[l].setZero();
-        vec[l] += x;
-    }
-
-    void check_lvl(Index l) const
-    {
-        ASSERT(l >= 0 && l < lvl, "check the index l: " << l);
-    }
-
-    void fill_mat_vec(mat_vec_t &mat_vec,
-                      const Index size,
-                      const Index d1,
-                      const Index d2)
-    {
-        mat_vec.clear();
-        mat_vec.reserve(size);
-        for (Index k = 0; k < size; ++k) {
-            mat_vec.emplace_back(Mat(d1, d2));
-        }
+        return ret;
     }
 };
 
-template <typename MODEL, typename Derived, typename Derived2>
+// Remove effect l from the fit; partial_nm = Y - (other effects)
+template <typename Derived>
 void
-discount_model_stat(MODEL &model,
-                    const Eigen::MatrixBase<Derived> &X,
-                    const Eigen::MatrixBase<Derived2> &Y,
+discount_model_stat(shared_regression_t &model,
+                    const Eigen::MatrixBase<Derived> &Y,
                     const Index l)
 {
-    XY_safe(X,
-            ((model.get_mean(l).array().colwise() *
-              model.shared_pip_pl.col(l).array())
-                 .rowwise() *
-             model.shared_pip_lm.row(l).array())
-                .matrix(),
-            model.partial_nm);
-
-    model.fitted_nm -= model.partial_nm;
-
-    // Take partial residuals
+    model.fitted_nm -= model.effects.at(l).fitted;
     model.partial_nm = Y - model.fitted_nm;
 }
 
-template <typename MODEL, typename Derived>
-Mat
-model_residuals(MODEL &model, const Eigen::MatrixBase<Derived> &Y)
+// Put the newly fitted single effect back as effect l
+inline void
+update_model_stat(shared_regression_t &model,
+                  const shared_effect_stat_t &stat,
+                  const Index l)
 {
-    model.residuals_nm = Y - model.fitted_nm;
-    return model.residuals_nm;
+    effect_level_t &e = model.effects.at(l);
+    model.shared_pip_pl.col(l) = stat.alpha_p;
+    model.shared_pip_lm.row(l) = stat.alpha_p.transpose() * stat.gamma_pm;
+    model.prior_var(l) = stat.v0;
+    e.gamma = stat.gamma_pm;
+    e.mean = stat.post_mean_pm;
+    e.var = stat.post_var_pm;
+    e.lbf = stat.lbf_pm;
+    e.z = stat.mle_mean_pm.cwiseQuotient(stat.mle_var_pm.cwiseSqrt());
+    e.fitted = stat.fitted_nm;
+    model.fitted_nm += e.fitted;
 }
 
-template <typename MODEL>
+template <typename Derived>
 Mat
-model_fitted(MODEL &model)
+model_residuals(const shared_regression_t &model,
+                const Eigen::MatrixBase<Derived> &Y)
 {
-    return model.fitted_nm;
+    return Y - model.fitted_nm;
 }
 
-template <typename MODEL, typename Derived>
+// sigma2[t] <- (1 - rate) sigma2[t] + rate * mean_i (y[i,t] - fitted[i,t])^2
+template <typename Derived>
 void
-calibrate_residual_variance(MODEL &model,
+calibrate_residual_variance(shared_regression_t &model,
                             const Eigen::MatrixBase<Derived> &Y,
                             const Scalar update_rate = .1)
 {
-    // Expected R2 value for each output
-    // (Y - X * E[theta])^2
-    const Scalar nn = model.n;
-    colsum_safe((Y - model.fitted_nm).cwiseProduct(Y - model.fitted_nm),
-                model.temp_m);
-
-    // Exact calculation of X^2 * V[theta] easily blow up!!
-    model.temp_m /= nn;
-
-    //////////////////////
-    // update gradually //
-    //////////////////////
-
-    model.residvar_m *= (1. - update_rate);
-    model.residvar_m += model.temp_m * update_rate;
+    shared_regression_t::RowVec mse_m(model.m);
+    colsum_safe((Y - model.fitted_nm).array().square().matrix(), mse_m);
+    mse_m /= static_cast<Scalar>(model.n);
+    model.residvar_m =
+        model.residvar_m * (1 - update_rate) + mse_m * update_rate;
 }
 
-//' Calculate LFSR
-template <typename MODEL>
-void
-calibrate_lfsr(MODEL &model, const Scalar v0 = 1e-16)
+// lfsr[l,t] = 1 - sum_j alpha[j] gamma[j,t] max(P(b > 0), P(b < 0))
+inline void
+calibrate_lfsr(shared_regression_t &model, const Scalar v0 = 1e-16)
 {
+    auto max_pnorm = [](const Scalar mu, const Scalar v) -> Scalar {
+        const Scalar pr = R::pnorm(0, mu, std::sqrt(v), true, false);
+        return std::max(pr, static_cast<Scalar>(1 - pr));
+    };
     for (Index l = 0; l < model.lvl; ++l) {
-        // 1 - sum_j alpha_j * max(N(beta_j > 0), N(beta_j < 0))
+        const effect_level_t &e = model.effects.at(l);
+        const Mat sign_pm =
+            e.mean.binaryExpr((e.var.array() + v0).matrix(), max_pnorm)
+                .cwiseProduct(e.gamma);
         model.lfsr_lm.row(l) =
-            (model.get_mean(l)
-                 .binaryExpr((model.get_var(l).array() + v0).matrix(),
-                             model.max_pnorm_op))
-                .transpose() *
-            model.shared_pip_pl.col(l);
-
-        model.lfsr_lm.row(l).array() *=
-            -1.0 * model.shared_pip_lm.row(l).array();
-
-        model.lfsr_lm.row(l).array() += 1.;
+            (1 - (sign_pm.transpose() * model.shared_pip_pl.col(l)).array())
+                .transpose();
     }
 }
 
-template <typename MODEL, typename Derived, typename STAT>
-void
-update_model_stat(MODEL &model,
-                  const Eigen::MatrixBase<Derived> &X,
-                  STAT &stat,
-                  const Index l)
+// Empirical Bayes update of the trait prior q, under the prior conditioned
+// on at least one affected trait (see mt_trait_prior_mstep). Left unchanged
+// for a single trait, where q drops out, and when no effect carries weight.
+inline void
+calibrate_trait_prior(shared_regression_t &model)
 {
-    model.shared_pip_pl.col(l) = stat.alpha_p;
-    model.shared_pip_lm.row(l) = stat.alpha_m;
-    model.set_mean(l, stat.post_mean_pm);
-    model.set_var(l, stat.post_var_pm);
-    model.set_lbf(l, stat.lbf_pm);
-    model.prior_var(l) = stat.v0;
-
-    model.set_z(l, stat.mle_mean_pm.cwiseQuotient(stat.mle_var_pm.cwiseSqrt()));
-
-    model.lodds_lm.row(l) = stat.lodds_m;
-
-    XY_safe(X,
-            ((model.get_mean(l).array().colwise() *
-              model.shared_pip_pl.col(l).array())
-                 .rowwise() *
-             model.shared_pip_lm.row(l).array())
-                .matrix(),
-            model.partial_nm);
-
-    model.fitted_nm += model.partial_nm;
+    if (model.m < 2) {
+        return;
+    }
+    const Scalar num = model.shared_pip_lm.sum();
+    const Scalar denom =
+        model.shared_pip_pl.sum() * static_cast<Scalar>(model.m);
+    if (!(denom > 0)) {
+        return;
+    }
+    model.trait_prior = mt_trait_prior_mstep(num / denom, model.m);
 }
 
-template <typename MODEL>
+// Fit effect l to the partial residuals of the others; returns its score
+template <typename Derived1, typename Derived2>
 Scalar
-recon_error(MODEL &model)
+update_effect(shared_regression_t &model,
+              shared_effect_stat_t &stat,
+              const Eigen::MatrixBase<Derived1> &X,
+              const Eigen::MatrixBase<Derived2> &Y,
+              const Index l,
+              const bool local_residual = false,
+              const bool do_update_prior = false)
 {
-    return model.residvar_m.sum();
+    discount_model_stat(model, Y, l);
+
+    // local residual variance: prone to overfitting
+    if (local_residual) {
+        calibrate_residual_variance(model, model.partial_nm);
+    }
+
+    stat.q = model.trait_prior;
+    stat.pi0 = model.null_prior;
+    const Scalar score = SER(X,
+                             model.partial_nm,
+                             model.residvar_m,
+                             model.prior_var(l),
+                             stat,
+                             do_update_prior);
+
+    update_model_stat(model, stat, l);
+    return score;
 }
 
-template <typename MODEL, typename STAT, typename Derived>
+// One sweep over all effects
+template <typename Derived1, typename Derived2>
 Scalar
-update_shared_regression(MODEL &model,
-                         STAT &stat,
-                         const Eigen::MatrixBase<Derived> &X,
-                         const Eigen::MatrixBase<Derived> &Y,
+update_shared_regression(shared_regression_t &model,
+                         shared_effect_stat_t &stat,
+                         const Eigen::MatrixBase<Derived1> &X,
+                         const Eigen::MatrixBase<Derived2> &Y,
                          const bool local_residual = false,
                          const bool do_update_prior = false,
-                         const bool do_hard_selection = false,
-                         const Scalar hard_lodds_cutoff = 0)
+                         const bool do_update_trait_prior = false)
 {
-    const Index L = model.lvl;
     Scalar score = 0.;
-
-    for (Index l = 0; l < L; ++l) {
-
-        // 1. discount previous l-th
-        discount_model_stat(model, X, Y, l);
-
-        // 2. calibrate residual variance locally...
-        // This is actually dangerous...
-        // prone to overfitting
-        if (local_residual) {
-            calibrate_residual_variance(model, model.partial_nm);
-        }
-
-        score += SER(X,                  // 3. single-effect regression
-                     model.partial_nm,   //   - partial prediction
-                     model.residvar_m,   //   - residual variance
-                     model.get_v0(l),    //   - prior variance
-                     stat,               //   - statistics
-                     do_update_prior,    //
-                     do_hard_selection,  //
-                     hard_lodds_cutoff); //
-
-        update_model_stat(model, X, stat, l); // Put back the updated stats
+    for (Index l = 0; l < model.lvl; ++l) {
+        score += update_effect(model,
+                               stat,
+                               X,
+                               Y,
+                               l,
+                               local_residual,
+                               do_update_prior);
     }
 
-    // Calibrate residual calculation globally
     if (!local_residual) {
         calibrate_residual_variance(model, Y);
+    }
+
+    if (do_update_trait_prior) {
+        calibrate_trait_prior(model);
     }
 
     return score;

@@ -13,6 +13,8 @@
 #' @param min_iter         minimum iterations
 #' @param tol              tolerance
 #' @param prior_var        prior variance
+#' @param trait_prior      prior probability `q` that an effect acts on a trait
+#' @param null_prior       prior probability that an effect is absent
 #' @param min_pip_cutoff   minimum PIP cutoff in building credible sets
 #' @param full_stat        keep full statistics
 #' @param local_residual   locally calculate residuals
@@ -23,7 +25,12 @@
 #' \item{alpha}{Posterior probability of variant across `p x level`}
 #' \item{resid.var}{residual variance `level x traits`}
 #' \item{prior.var}{prior variance `1 x traits`}
-#' \item{log.odds}{log-odds ratio `level x traits`}
+#' \item{alpha.p}{`p x level` probability that the effect is variable j;
+#'  each column sums to one minus the probability of no effect}
+#' \item{alpha.m}{`level x traits` probability that the effect acts on the
+#'  trait}
+#' \item{gamma}{a list of `p x m` probabilities that trait t is affected,
+#'  given variable j}
 #' \item{mu}{a list of `p x m` mean parameters}
 #' \item{var}{a list of `p x m` variance parameters}
 #' \item{lbf}{a list of `p x m` log-Bayes Factors}
@@ -39,16 +46,17 @@
 #' \item{variant}{variant indexes `[1 .. p]`}
 #' \item{trait}{trait indexes `[1 .. m]`}
 #' \item{level}{levels `[1 .. L]`}
-#' \item{alpha}{shared PIP}
+#' \item{alpha}{probability that the effect is variable j and acts on the
+#'  trait}
+#' \item{gamma}{probability that the trait is affected, given variable j}
 #' \item{mean}{univariate mean}
 #' \item{var}{univariate var}
 #' \item{z}{univariate z-score}
 #' \item{lfsr}{local false sign rate}
-#' \item{lodds}{log-odds ratio}
 #' \item{interaction}{interacting column index}
 #'
-fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w = 1L, levels_per_x = 1L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE) {
-    .Call('_mtSusie_fit_mt_interaction_susie', PACKAGE = 'mtSusie', x, y, w, levels_per_wx, levels_per_w, levels_per_x, max_iter, min_iter, coverage, tol, prior_var, min_pip_cutoff, full_stat, local_residual, update_prior)
+fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w = 1L, levels_per_x = 1L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, trait_prior = 0.5, null_prior = 0.5, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE) {
+    .Call('_mtSusie_fit_mt_interaction_susie', PACKAGE = 'mtSusie', x, y, w, levels_per_wx, levels_per_w, levels_per_x, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior)
 }
 
 #' Estimate a multi-trait Sum of Single Effect regression model
@@ -60,7 +68,9 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #' @param min_iter   minimum iterations
 #' @param tol        tolerance
 #' @param prior_var  prior variance
-#' @param lodds_cutoff log-odds cutoff in trait selection steps
+#' @param trait_prior prior probability `q` that an effect acts on a trait
+#' @param null_prior prior probability that an effect is absent
+#' @param update_trait_prior estimate `q` by empirical Bayes
 #' @param min_pip_cutoff minimum PIP cutoff in building credible sets
 #' @param full_stat keep full statistics
 #' @param local_residual locally calculate residuals
@@ -71,7 +81,13 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #' \item{alpha}{Posterior probability of variant across `p x level`}
 #' \item{resid.var}{residual variance `level x traits`}
 #' \item{prior.var}{prior variance `1 x traits`}
-#' \item{log.odds}{log-odds ratio `level x traits`}
+#' \item{alpha.p}{`p x level` probability that the effect is variable j;
+#'  each column sums to one minus the probability of no effect}
+#' \item{alpha.m}{`level x traits` probability that the effect acts on the
+#'  trait}
+#' \item{gamma}{a list of `p x m` probabilities that trait t is affected,
+#'  given variable j}
+#' \item{trait.prior}{trait prior `q` at the end of fitting}
 #' \item{mu}{a list of `p x m` mean parameters}
 #' \item{var}{a list of `p x m` variance parameters}
 #' \item{lbf}{a list of `p x m` log-Bayes Factors}
@@ -87,14 +103,15 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #' \item{variant}{variant indexes `[1 .. p]`}
 #' \item{trait}{trait indexes `[1 .. m]`}
 #' \item{level}{levels `[1 .. L]`}
-#' \item{alpha}{shared PIP}
+#' \item{alpha}{probability that the effect is variable j and acts on the
+#'  trait}
+#' \item{gamma}{probability that the trait is affected, given variable j}
 #' \item{mean}{univariate mean}
 #' \item{var}{univariate var}
 #' \item{z}{univariate z-score}
 #' \item{lfsr}{local false sign rate}
-#' \item{lodds}{log-odds ratio}
 #'
-fit_mt_susie <- function(x, y, levels = 15L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, lodds_cutoff = 0, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE) {
-    .Call('_mtSusie_fit_mt_susie', PACKAGE = 'mtSusie', x, y, levels, max_iter, min_iter, coverage, tol, prior_var, lodds_cutoff, min_pip_cutoff, full_stat, local_residual, update_prior)
+fit_mt_susie <- function(x, y, levels = 15L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, trait_prior = 0.5, null_prior = 0.5, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE, update_trait_prior = FALSE) {
+    .Call('_mtSusie_fit_mt_susie', PACKAGE = 'mtSusie', x, y, levels, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior, update_trait_prior)
 }
 

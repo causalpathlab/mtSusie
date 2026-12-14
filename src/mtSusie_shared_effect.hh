@@ -1,396 +1,213 @@
 #ifndef MTSUSIE_SINGLE_EFFECT_HH_
 #define MTSUSIE_SINGLE_EFFECT_HH_
 
+// One multi-trait single effect, fitted to the partial residuals R (n x m)
+// of the other effects:
+//
+//   1. least squares per variable and trait: b_hat[j,t], s2[j,t]
+//   2. per-trait log Bayes factors l[j,t] (Wakefield ABF)
+//
+// X must be finite (see finite_or_zero); R may hold non-finite entries,
+// which count as zero.
+//   3. multi-trait selection: alpha[j], gamma[j,t] (mtSusie_mt_bf.hh)
+//   4. posterior of an included effect: mu[j,t], var[j,t]
+//
+// The posterior mean of the effect on trait t is
+// sum_j alpha[j] gamma[j,t] mu[j,t] X[,j].
+
 struct shared_effect_stat_t {
 
-    using RowVec = typename Eigen::internal::plain_row_type<Mat>::type;
     using ColVec = typename Eigen::internal::plain_col_type<Mat>::type;
 
     explicit shared_effect_stat_t(const Index num_variable,
                                   const Index num_output)
         : p(num_variable)
         , m(num_output)
-        , alpha_p(p)
-        , alpha0_p(p)
-        , lbf_p(p)
-        , lbf0_p(p)
-        , post_mean_pm(p, m)
-        , post_var_pm(p, m)
-        , lbf_pm(p, m)
-        , mle_mean_pm(p, m)
-        , mle_var_pm(p, m)
-        , XtY_pm(p, m)
-        , x2_p(p)
-        , lodds_m(m)
-        , alpha_m(m)
         , v0(1)
-        , lbf_op(v0)
+        , q(.5)
+        , pi0(.5)
+        , x2_p(ColVec::Zero(p))
+        , mle_mean_pm(Mat::Zero(p, m))
+        , mle_var_pm(Mat::Ones(p, m))
+        , lbf_pm(Mat::Zero(p, m))
+        , alpha_p(ColVec::Zero(p))
+        , gamma_pm(Mat::Zero(p, m))
+        , post_mean_pm(Mat::Zero(p, m))
+        , post_var_pm(Mat::Zero(p, m))
     {
-        alpha_p.setZero();
-        alpha0_p.setZero();
-        lbf_p.setZero();
-        lbf0_p.setZero();
-        mle_mean_pm.setZero();
-        mle_var_pm.setOnes();
     }
 
     const Index p, m;
 
-    ColVec alpha_p;   // p x 1 combined PIP
-    ColVec alpha0_p;  // p x 1 null PIP
-    ColVec lbf_p;     // log Bayes Factor
-    ColVec lbf0_p;    // null lbf
-    Mat post_mean_pm; // posterior mean
-    Mat post_var_pm;  // posterior variance
+    // prior, set by the caller for each effect
+    Scalar v0;  // variance of an included effect
+    Scalar q;   // probability that a trait is affected
+    Scalar pi0; // probability of no effect
 
-    Mat lbf_pm;      // log bayes factor
-    Mat mle_mean_pm; // MLE mean
-    Mat mle_var_pm;  // MLE variance
+    // least squares on the partial residuals
+    ColVec x2_p;     // sum_i x[i,j]^2
+    Mat mle_mean_pm; // b_hat[j,t]
+    Mat mle_var_pm;  // s2[j,t]
+    Mat lbf_pm;      // per-trait log Bayes factor
 
-    Mat XtY_pm;     // sufficient stat
-    ColVec x2_p;    // sufficient stat
-    RowVec lodds_m; // 1 x m log odds
-    RowVec alpha_m; // 1 x m log odds
-
-    Scalar v0;
-
-    // logN(b, 0, v + s2) = - 0.5 log(s2 + v) - 0.5 b^2 / (v + s2)
-    // logN(b, 0, s2) = - 0.5 log(s2) - 0.5 b^2 / s2
-    //
-    // logBF = -0.5 log(1 + v/s2) + 0.5 b^2 (1/s2 - 1/(s2 + v))
-    struct lbf_op_t {
-        explicit lbf_op_t(const Scalar &v)
-            : v0(v)
-        {
-        }
-        Scalar operator()(const Scalar &b, const Scalar &s2) const
-        {
-            if (!std::isfinite(s2) || s2 <= tol) { // ignore infinte s2
-                return 0;                          // also zero s2
-            }
-            Scalar stuff1 = std::log1p(v0 / s2);
-            Scalar stuff2 = b * b / s2 - b * b / (s2 + v0);
-            return 0.5 * (stuff2 - stuff1);
-        }
-        const Scalar &v0;
-        static constexpr Scalar tol = 1e-16;
-    } lbf_op;
-
-    struct sigmoid_op_t {
-        Scalar operator()(const Scalar &x) const
-        {
-            if (x > 0.) {
-                return 1. / (1. + std::exp(-x));
-            } else {
-                const Scalar mass = std::exp(x);
-                return mass / (1. + mass);
-            }
-        }
-    } sigmoid_op;
+    // posterior
+    ColVec alpha_p;   // P(I = j); sums to 1 - P(no effect)
+    Mat gamma_pm;     // P(trait t affected | I = j)
+    Mat post_mean_pm; // E[b | I = j, trait t affected]
+    Mat post_var_pm;  // V[b | I = j, trait t affected]
+    Mat fitted_nm;    // X E[b], n x m
 };
 
-template <typename STAT>
+// A column with sum_i x[i,j]^2 = 0 carries no information: b_hat = 0 and
+// s2 = inf, so its log Bayes factor is 0 and its posterior is the prior.
+template <typename Derived1, typename Derived2, typename Derived3>
 void
-set_prior_var(STAT &stat, const Scalar v0)
-{
-    stat.v0 = v0;
-}
-
-template <typename STAT>
-void
-calibrate_prior_var(STAT &stat,
-                    const Scalar max_var = 10000.,
-                    const Scalar update_rate = .1)
-{
-    const Scalar new_v0 = sum_safe(
-        (stat.post_mean_pm.cwiseProduct(stat.post_mean_pm) + stat.post_var_pm)
-            .transpose() *
-        stat.alpha_p);
-
-    stat.v0 = stat.v0 * (1. - update_rate) + new_v0 * update_rate;
-
-    if (stat.v0 > max_var) {
-        stat.v0 = max_var;
-    }
-}
-
-template <typename STAT>
-void
-calibrate_post_selection(STAT &stat, const Index inner_iter = 20)
-{
-
-    const Scalar p0 = 1. / static_cast<Scalar>(stat.p);
-    stat.alpha0_p.setConstant(p0);
-
-    // This might be okay... but could undermine strong effects
-    // stat.lbf_pm.array().rowwise() -=
-    // stat.lbf_pm.colwise().maxCoeff().array();
-
-    // a. Initialization of shared PIP
-    {
-        stat.lbf_p = stat.lbf_pm.rowwise().sum();
-        softmax_safe(stat.lbf_p, stat.alpha_p);
-    }
-
-    if (stat.m == 1) { // single output
-        stat.lodds_m = (stat.alpha_p - stat.alpha0_p).transpose() * stat.lbf_pm;
-        stat.alpha_m.setConstant(1.);
-        return; // nothing to do
-    }
-
-    for (Index inner = 0; inner < inner_iter; ++inner) {
-
-        // b. Select traits (probabilistically)
-        stat.lodds_m = (stat.alpha_p - stat.alpha0_p).transpose() * stat.lbf_pm;
-        stat.alpha_m = stat.lodds_m.unaryExpr(stat.sigmoid_op);
-
-        // Scalar n1 = stat.alpha_m.sum();
-        // Scalar n0 = stat.m - n1;
-
-        // c. Take weighted average for each variant
-        stat.lbf_p = stat.lbf_pm * stat.alpha_m.transpose();
-
-        // d. If variants were selected for the other traits
-        stat.lbf0_p =
-            (stat.lbf_pm.array().rowwise() * (-stat.alpha_m.array() + 1.))
-                .rowwise()
-                .sum();
-
-        softmax_safe(stat.lbf_p, stat.alpha_p);
-        softmax_safe(stat.lbf0_p, stat.alpha0_p);
-        // {
-        //     const Scalar maxlbf = stat.lbf_p.maxCoeff();
-        //     stat.alpha_p = (stat.lbf_p.array() - maxlbf).exp();
-        //     stat.alpha_p /= stat.alpha_p.sum();
-        // }
-
-        // {
-        //     const Scalar maxlbf0 = stat.lbf0_p.maxCoeff();
-        //     stat.alpha0_p = (stat.lbf0_p.array() - maxlbf0).exp();
-        //     stat.alpha0_p /= stat.alpha0_p.sum();
-        // }
-    }
-}
-
-template <typename STAT>
-void
-calibrate_post_selection_hard(STAT &stat,
-                              const Index inner_iter = 20,
-                              const Scalar lodds_cutoff = 0)
-{
-
-    const Scalar p0 = 1. / static_cast<Scalar>(stat.p);
-    stat.alpha0_p.setConstant(p0);
-
-    // a. Initialization of shared PIP
-    {
-        stat.lbf_p = stat.lbf_pm.rowwise().sum();
-        Scalar maxlbf = stat.lbf_p.maxCoeff();
-        stat.alpha_p = (stat.lbf_p.array() - maxlbf).exp();
-        stat.alpha_p /= stat.alpha_p.sum();
-    }
-
-    const Index m = stat.lodds_m.size();
-    Index nretain = m, nretain_old = m;
-    for (Index inner = 0; inner < m; ++inner) {
-        // b. Determine which outputs to include
-        // H1: sum_j log alpha[j,k] * alpha[j]
-        // H0: sum_j log alpha[j,k] * null[j]
-        stat.lodds_m = (stat.alpha_p - stat.alpha0_p).transpose() * stat.lbf_pm;
-        nretain = (stat.lodds_m.array() > lodds_cutoff).count();
-        // c. only some of the output variables > lodds
-        if (nretain > 0 && nretain < nretain_old) {
-            stat.lbf_p.setZero();
-            stat.lbf0_p.setZero();
-            for (Index k = 0; k < m; ++k) {
-                if (stat.lodds_m(k) > lodds_cutoff) {
-                    stat.lbf_p += stat.lbf_pm.col(k);
-                    stat.alpha_m(k) = 1.;
-                } else {
-                    stat.lbf0_p += stat.lbf_pm.col(k);
-                    stat.alpha_m(k) = 0.;
-                }
-            }
-
-            softmax_safe(stat.lbf_p, stat.alpha_p);
-            softmax_safe(stat.lbf0_p, stat.alpha0_p);
-            // {
-            //     const Scalar maxlbf = stat.lbf_p.maxCoeff();
-            //     stat.alpha_p = (stat.lbf_p.array() - maxlbf).exp();
-            //     stat.alpha_p /= stat.alpha_p.sum();
-            // }
-
-            // {
-            //     const Scalar maxlbf0 = stat.lbf0_p.maxCoeff();
-            //     stat.alpha0_p = (stat.lbf0_p.array() - maxlbf0).exp();
-            //     stat.alpha0_p /= stat.alpha0_p.sum();
-            // }
-            nretain_old = nretain;
-        } else {
-            break;
-        }
-    }
-}
-
-template <typename STAT>
-void
-calibrate_lbf(STAT &stat)
-{
-    // N(0| b, v1 + v0) / N(0| b, v0)
-    stat.lbf_pm = stat.mle_mean_pm.binaryExpr(stat.mle_var_pm, stat.lbf_op);
-}
-
-template <typename STAT,
-          typename Derived1,
-          typename Derived2,
-          typename Derived3>
-void
-update_mle_stat(STAT &stat,
+update_mle_stat(shared_effect_stat_t &stat,
                 const Eigen::MatrixBase<Derived1> &X,
-                const Eigen::MatrixBase<Derived2> &Y,
-                const Eigen::MatrixBase<Derived3> &residvar_m,
-                const Scalar eps = 1e-16)
+                const Eigen::MatrixBase<Derived2> &R,
+                const Eigen::MatrixBase<Derived3> &residvar_m)
 {
-    XtY_safe(X, Y, stat.XtY_pm);                           // p x m
-    rowsum_safe(X.cwiseProduct(X).transpose(), stat.x2_p); // p x 1
+    inf_zero_op<Mat> op;
+    stat.x2_p = X.colwise().squaredNorm().transpose();
+    const auto informative = stat.x2_p.array() > 0;
+    const auto inv_x2 = stat.x2_p.array().inverse();
 
-    // b[j,k] = sum_i x[i,j] y[i,k] / sum_i x[i,j]^2  (p x m)
-    stat.mle_mean_pm = stat.XtY_pm.array().colwise() / stat.x2_p.array();
+    // b_hat[j,t] = sum_i x[i,j] r[i,t] / sum_i x[i,j]^2
+    stat.mle_mean_pm.noalias() = X.transpose() * R.unaryExpr(op);
+    stat.mle_mean_pm.array().colwise() *= informative.select(inv_x2, 0);
 
-    // s2[j,k] = sigma[k]^2 / sum_i x[i,j]^2          (p x m)
-    stat.mle_var_pm.setZero();
-    stat.mle_var_pm.array().rowwise() += residvar_m.array();
-    stat.mle_var_pm.array().colwise() /= (stat.x2_p.array() + eps);
-    stat.mle_var_pm.array() += eps;
+    // s2[j,t] = sigma[t]^2 / sum_i x[i,j]^2
+    const shared_effect_stat_t::ColVec s2_scale =
+        informative.select(inv_x2, std::numeric_limits<Scalar>::infinity());
+    stat.mle_var_pm.noalias() = s2_scale * residvar_m.derived();
 }
 
-template <typename STAT>
-void
-calibrate_post_stat(STAT &stat, const Scalar v0)
+// log ABF of N(0, v0) against no effect:
+// 0.5 * (b^2/s2 - b^2/(s2 + v0) - log(1 + v0/s2)); zero for invalid s2
+inline void
+calibrate_lbf(shared_effect_stat_t &stat)
 {
+    const Scalar v0 = stat.v0;
+    stat.lbf_pm =
+        stat.mle_mean_pm.binaryExpr(stat.mle_var_pm,
+                                    [v0](const Scalar b,
+                                         const Scalar s2) -> Scalar {
+                                        if (!std::isfinite(s2) || !(s2 > 0)) {
+                                            return 0;
+                                        }
+                                        const Scalar b2 = b * b;
+                                        return 0.5 *
+                                            (b2 / s2 - b2 / (s2 + v0) -
+                                             std::log1p(v0 / s2));
+                                    });
+}
 
-    stat.post_var_pm = (stat.mle_var_pm.array().inverse() + 1. / v0).inverse();
+inline void
+calibrate_post_selection(shared_effect_stat_t &stat)
+{
+    shared_effect_stat_t::ColVec log_bf_p;
+    mt_single_effect(stat.lbf_pm,
+                     stat.q,
+                     stat.pi0,
+                     log_bf_p,
+                     stat.alpha_p,
+                     stat.gamma_pm);
+}
 
+// mu = b_hat v0 / (v0 + s2),  var = v0 s2 / (v0 + s2)
+inline void
+calibrate_post_stat(shared_effect_stat_t &stat)
+{
+    stat.post_var_pm =
+        (stat.mle_var_pm.array().inverse() + 1. / stat.v0).inverse().matrix();
     stat.post_mean_pm = stat.mle_mean_pm.cwiseProduct(stat.post_var_pm)
                             .cwiseQuotient(stat.mle_var_pm);
 }
 
-template <typename STAT,
-          typename Derived1,
-          typename Derived2,
-          typename Derived3>
+// weight alpha[j] gamma[j,t] of each variable and trait
+inline Mat
+inclusion_weight(const shared_effect_stat_t &stat)
+{
+    return stat.gamma_pm.array().colwise() * stat.alpha_p.array();
+}
+
+// E[b^2 | included] = sum alpha gamma (mu^2 + var) / sum alpha gamma
+inline void
+calibrate_prior_var(shared_effect_stat_t &stat,
+                    const Scalar max_var = 10000.,
+                    const Scalar update_rate = .1)
+{
+    const Mat w_pm = inclusion_weight(stat);
+    const Scalar denom = sum_safe(w_pm);
+    if (!(denom > 0)) {
+        return;
+    }
+    const Scalar new_v0 =
+        sum_safe(w_pm.cwiseProduct(
+            stat.post_mean_pm.cwiseProduct(stat.post_mean_pm) +
+            stat.post_var_pm)) /
+        denom;
+
+    const Scalar v0 = stat.v0 * (1 - update_rate) + new_v0 * update_rate;
+    stat.v0 = std::min(v0, max_var);
+}
+
+// Expected log-likelihood of the partial residuals R under this effect.
+// Also stores the fitted values X E[b] in stat.fitted_nm.
+//
+// Only one variable carries the effect, so per trait
+// E||r - X b||^2 = ||r - X E[b]||^2 + sum_j x2[j] E[b_j^2] - ||X E[b]||^2.
+template <typename Derived1, typename Derived2, typename Derived3>
 Scalar
-calculate_posterior_loglik(STAT &S,
+calculate_posterior_loglik(shared_effect_stat_t &stat,
                            const Eigen::MatrixBase<Derived1> &X,
-                           const Eigen::MatrixBase<Derived2> &Y,
+                           const Eigen::MatrixBase<Derived2> &R,
                            const Eigen::MatrixBase<Derived3> &residvar_m)
 {
     const Scalar n = X.rows();
     const Scalar eps = 1e-8;
 
-    // For each k in [m], take average
-    Scalar num = 0, denom = 0;
-    for (Index k = 0; k < Y.cols(); ++k) {
+    const Mat w_pm = inclusion_weight(stat);
+    const Mat eb_pm = w_pm.cwiseProduct(stat.post_mean_pm);
+    const Mat eb2_pm = w_pm.cwiseProduct(
+        stat.post_mean_pm.cwiseProduct(stat.post_mean_pm) + stat.post_var_pm);
 
-        const Scalar alpha_k = S.alpha_m(k);
+    stat.fitted_nm.noalias() = X * eb_pm;
 
-        // 1. Square terms
-        //    -0.5 * sum((Y - X * (mu * alpha))^2 / vR)
-        // residual sums of squares
+    Scalar llik = 0;
+    for (Index t = 0; t < R.cols(); ++t) {
+        // non-finite residuals (missing values) count as zero
         const Scalar rss = sum_safe(
-            (Y.col(k) - X * S.post_mean_pm.col(k).cwiseProduct(S.alpha_p))
-                .array()
-                .square()
-                .matrix());
-
-        // expected variance
-        const Scalar evar = sum_safe(
-            X.cwiseProduct(X) * S.post_var_pm.col(k).cwiseProduct(S.alpha_p));
-
-        Scalar llik = -0.5 * (rss + evar) / (residvar_m(k) + eps);
-
-        // 2. Log terms
-        //    -0.5 * n * sum(log(2*pi*vR)
-        llik -= 0.5 * n * std::log(residvar_m(k) * 2. * M_PI + eps);
-
-        // average
-        denom += alpha_k;
-        num += llik * alpha_k;
+            (R.col(t) - stat.fitted_nm.col(t)).array().square().matrix());
+        const Scalar evar =
+            stat.x2_p.dot(eb2_pm.col(t)) - stat.fitted_nm.col(t).squaredNorm();
+        llik -= 0.5 * (rss + evar) / (residvar_m(t) + eps);
+        llik -= 0.5 * n * std::log(residvar_m(t) * 2. * M_PI + eps);
     }
-    if (denom > 0) {
-        return num / denom;
-    }
-    return 0;
+    return llik;
 }
 
-// template <typename STAT, typename Derived1, typename Derived2>
-// Scalar
-// calculate_loglik(STAT &S,
-//                  const Eigen::MatrixBase<Derived1> &Y,
-//                  const Eigen::MatrixBase<Derived2> &residvar_m)
-// {
-//     const Scalar n = Y.rows();
-//     const Scalar eps = 1e-8;
-//     Scalar num = 0, denom = 0;
-//     for (Index k = 0; k < Y.cols(); ++k) {
-//         Scalar llik =
-//             -0.5 * sum_safe(Y.col(k).cwiseProduct(Y.col(k)) / residvar_m(k));
-//         llik -= 0.5 * n * std::log(residvar_m(k) * 2. * M_PI + eps);
-//         // average
-//         denom += S.alpha_m(k);
-//         num += llik * S.alpha_m(k);
-//     }
-//     if (denom > 0)
-//         return num / denom;
-//     return 0;
-// }
-
-template <typename Derived1,
-          typename Derived2,
-          typename Derived3,
-          typename STAT>
+// Fit one single effect to the partial residuals R, with prior variance v0.
+// Returns the expected log-likelihood; leaves the posterior and the fitted
+// values in stat.
+template <typename Derived1, typename Derived2, typename Derived3>
 Scalar
 SER(const Eigen::MatrixBase<Derived1> &X,
-    const Eigen::MatrixBase<Derived2> &Y,
-    const Eigen::MatrixBase<Derived3> &rV,
+    const Eigen::MatrixBase<Derived2> &R,
+    const Eigen::MatrixBase<Derived3> &residvar_m,
     const Scalar v0,
-    STAT &stat,
-    const bool do_calibrate_prior = false,
-    const bool do_hard_selection = false,
-    const Scalar hard_lodds_cutoff = 0)
+    shared_effect_stat_t &stat,
+    const bool do_calibrate_prior = false)
 {
-    set_prior_var(stat, v0);
-
-    /////////////////////////////////////
-    // 1. Update sufficient statistics //
-    /////////////////////////////////////
-
-    update_mle_stat(stat, X, Y, rV);
+    stat.v0 = v0;
+    update_mle_stat(stat, X, R, residvar_m);
     calibrate_lbf(stat);
-
-    ////////////////////////////////////////
-    // 2. Refine joint variable selection //
-    ////////////////////////////////////////
-
-    if (do_hard_selection) {
-        calibrate_post_selection_hard(stat, hard_lodds_cutoff);
-    } else {
-        calibrate_post_selection(stat);
-    }
-
-    ///////////////////////////////////////
-    // 3. Calibrate posterior statistics //
-    ///////////////////////////////////////
-
-    calibrate_post_stat(stat, v0);
+    calibrate_post_selection(stat);
+    calibrate_post_stat(stat);
     if (do_calibrate_prior) {
         calibrate_prior_var(stat);
     }
-
-    return calculate_posterior_loglik(stat, X, Y, rV);
-    // Scalar llik = calculate_loglik(stat, Y, rV, locutoff);
-    // WLOG(ellik << " " << llik << " " << (ellik - llik));
-    // return ellik - llik;
+    return calculate_posterior_loglik(stat, X, R, residvar_m);
 }
 
 #endif

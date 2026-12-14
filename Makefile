@@ -25,3 +25,9 @@ install: $(PKG)_$(VER).tar.gz
 
 site:
 	R -e "pkgdown::build_site(); pkgdown::build_articles()"
+
+EIGEN_INC := $(shell Rscript -e 'cat(system.file("include", package="RcppEigen"))')
+
+test-cpp: tests/cpp/test_mt_bf.cc src/mtSusie_mt_bf.hh
+	$(CXX) -std=c++14 -O2 -Wall -Wextra -isystem $(EIGEN_INC) $< -o tests/cpp/test_mt_bf
+	./tests/cpp/test_mt_bf
