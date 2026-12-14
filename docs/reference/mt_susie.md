@@ -1,0 +1,198 @@
+# Fit multi-trait SuSiE across several regression models
+
+Fit multi-trait SuSiE across several regression models
+
+## Usage
+
+``` r
+mt_susie(
+  X,
+  Y,
+  L = 5,
+  max.iter = 100,
+  min.iter = 5,
+  tol = 1e-08,
+  coverage = 0.9,
+  min.pip.cutoff = NULL,
+  prior.var = 0.01,
+  output.full.stat = FALSE,
+  local.residual = FALSE,
+  update.prior = TRUE,
+  trait.prior = 0.5,
+  null.prior = 0.5,
+  update.trait.prior = FALSE
+)
+```
+
+## Arguments
+
+- X:
+
+  n x p design matrix
+
+- Y:
+
+  n x m output matrix
+
+- L:
+
+  levels or expected num of independent factors (default: 5)
+
+- max.iter:
+
+  maximum iterations (default: 100)
+
+- min.iter:
+
+  minimum iterations (default: 5)
+
+- tol:
+
+  tolerance level check convergence (default: 1e-8)
+
+- coverage:
+
+  targeted PIP coverage per each level (default: 0.9)
+
+- min.pip.cutoff:
+
+  min PIP to report (default: 1/p)
+
+- prior.var:
+
+  prior level variance, one value shared by all traits, so standardize
+  the columns of Y (default: 1e-2)
+
+- output.full.stat:
+
+  output every bit of the results (default: FALSE)
+
+- local.residual:
+
+  calculate residual variance locally (default: FALSE)
+
+- update.prior:
+
+  update prior variance (default: TRUE)
+
+- trait.prior:
+
+  prior probability `q` that an effect acts on a trait (default: 0.5)
+
+- null.prior:
+
+  prior probability that an effect is absent (default: 0.5)
+
+- update.trait.prior:
+
+  estimate trait.prior by empirical Bayes (default: FALSE)
+
+## Value
+
+a list
+
+- alpha.p:
+
+  `p x L`: probability that level l is variant j; each column sums to
+  one minus the probability of no effect
+
+- alpha.m:
+
+  `L x m`: probability that level l acts on trait t
+
+- resid.var:
+
+  `1 x m`: residual variance per trait
+
+- prior.var:
+
+  `1 x L`: prior variance of each level's effect
+
+- trait.prior:
+
+  prior probability `q` that an effect acts on a trait (estimated if
+  requested)
+
+- null.prior:
+
+  prior probability that a level carries no effect
+
+- n, m, p, L:
+
+  numbers of samples, traits, variants and levels
+
+- gamma, mu, var, lbf, z:
+
+  only with full statistics: lists of `p x m` matrices per level, the
+  trait probabilities given the variant, the posterior mean and variance
+  given inclusion, the per-trait log Bayes factors and the z-scores
+
+- cs:
+
+  credible sets (use
+  [`data.table::setDT`](https://rdrr.io/pkg/data.table/man/setDT.html)
+  to assemble), described below
+
+- score:
+
+  expected log-likelihood at each iteration
+
+- fitted:
+
+  `n x m` fitted values
+
+- residuals:
+
+  `n x m` residuals
+
+In `cs`, each row is a (variant, trait, level):
+
+- variant:
+
+  variant index `[1 .. p]`
+
+- trait:
+
+  trait index `[1 .. m]`
+
+- level:
+
+  level index `[1 .. L]`
+
+- alpha:
+
+  probability that the level is this variant and acts on this trait
+
+- gamma:
+
+  probability that the trait is affected, given the variant
+
+- level.prob:
+
+  probability that the level carries an effect at all; filter on it to
+  drop empty levels
+
+- mean:
+
+  posterior mean of the effect, given the variant and the trait are
+  affected
+
+- sd:
+
+  posterior standard deviation, given the same
+
+- lbf:
+
+  per-trait log Bayes factor
+
+- z:
+
+  z-score on the partial residuals
+
+- lfsr:
+
+  local false sign rate of the level's effect on the trait, pooled over
+  the variants in the set; signs are compared across variants, so they
+  must share an allele coding, and variants in negative LD split the
+  sign and raise lfsr even for a clear effect (see `mean` for each
+  variant's sign)

@@ -2,3 +2,6 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
 ^tests/cpp$
+^docs$
+^_pkgdown\.yml$
+^Makefile$

@@ -1,39 +1,15 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>/404.html</loc>
-  </url>
-  <url>
-    <loc>/LICENSE-text.html</loc>
-  </url>
-  <url>
-    <loc>/articles/index.html</loc>
-  </url>
-  <url>
-    <loc>/articles/mtSusie.html</loc>
-  </url>
-  <url>
-    <loc>/articles/mtSusieInter.html</loc>
-  </url>
-  <url>
-    <loc>/authors.html</loc>
-  </url>
-  <url>
-    <loc>/index.html</loc>
-  </url>
-  <url>
-    <loc>/reference/fit_mt_interaction_susie.html</loc>
-  </url>
-  <url>
-    <loc>/reference/fit_mt_susie.html</loc>
-  </url>
-  <url>
-    <loc>/reference/index.html</loc>
-  </url>
-  <url>
-    <loc>/reference/mt_susie.html</loc>
-  </url>
-  <url>
-    <loc>/reference/susie_cs.html</loc>
-  </url>
+<urlset xmlns = 'http://www.sitemaps.org/schemas/sitemap/0.9'>
+<url><loc>https://causalpathlab.github.io/mtSusie/404.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/LICENSE-text.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/articles/index.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/articles/mtSusie.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/authors.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/index.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/reference/fit_mt_interaction_susie.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/reference/fit_mt_susie.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/reference/index.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/reference/mt_susie.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/reference/mt_susie_inter.html</loc></url>
+<url><loc>https://causalpathlab.github.io/mtSusie/reference/susie_cs.html</loc></url>
 </urlset>
+
