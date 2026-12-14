@@ -13,11 +13,13 @@ fit_mt_susie(
   coverage = 0.9,
   tol = 1e-04,
   prior_var = 0.1,
-  lodds_cutoff = 0,
+  trait_prior = 0.5,
+  null_prior = 0.5,
   min_pip_cutoff = NULL,
   full_stat = TRUE,
   local_residual = FALSE,
-  update_prior = FALSE
+  update_prior = FALSE,
+  update_trait_prior = FALSE
 )
 }
 \arguments{
@@ -35,7 +37,9 @@ fit_mt_susie(
 
 \item{prior_var}{prior variance}
 
-\item{lodds_cutoff}{log-odds cutoff in trait selection steps}
+\item{trait_prior}{prior probability \code{q} that an effect acts on a trait}
+
+\item{null_prior}{prior probability that an effect is absent}
 
 \item{min_pip_cutoff}{minimum PIP cutoff in building credible sets}
 
@@ -44,34 +48,45 @@ fit_mt_susie(
 \item{local_residual}{locally calculate residuals}
 
 \item{update_prior}{update prior variance or not}
+
+\item{update_trait_prior}{estimate \code{q} by empirical Bayes}
 }
 \value{
-a list of mtSusie results
-\item{alpha}{Posterior probability of variant across \verb{p x level}}
-\item{resid.var}{residual variance \verb{level x traits}}
-\item{prior.var}{prior variance \verb{1 x traits}}
-\item{log.odds}{log-odds ratio \verb{level x traits}}
-\item{mu}{a list of \verb{p x m} mean parameters}
-\item{var}{a list of \verb{p x m} variance parameters}
-\item{lbf}{a list of \verb{p x m} log-Bayes Factors}
-\item{z}{a list of \verb{p x m} z-scores}
-\item{n}{number of samples}
-\item{m}{number of traits/outputs}
-\item{p}{number of variants}
-\item{L}{number of layers/levels}
+a list
+\item{alpha.p}{\verb{p x L}: probability that level l is variant j; each column
+sums to one minus the probability of no effect}
+\item{alpha.m}{\verb{L x m}: probability that level l acts on trait t}
+\item{resid.var}{\verb{1 x m}: residual variance per trait}
+\item{prior.var}{\verb{1 x L}: prior variance of each level's effect}
+\item{trait.prior}{prior probability \code{q} that an effect acts on a trait
+(estimated if requested)}
+\item{null.prior}{prior probability that a level carries no effect}
+\item{n, m, p, L}{numbers of samples, traits, variants and levels}
+\item{gamma, mu, var, lbf, z}{only with full statistics: lists of \verb{p x m}
+matrices per level, the trait probabilities given the variant, the
+posterior mean and variance given inclusion, the per-trait log Bayes
+factors and the z-scores}
+\item{cs}{credible sets (use \code{data.table::setDT} to assemble), described
+below}
+\item{score}{expected log-likelihood at each iteration}
+\item{fitted}{\verb{n x m} fitted values}
+\item{residuals}{\verb{n x m} residuals}
 
-\item{cs}{credible sets (use \code{data.table::setDT} to assemble)}
-
-In the \code{cs}, we have
-\item{variant}{variant indexes \verb{[1 .. p]}}
-\item{trait}{trait indexes \verb{[1 .. m]}}
-\item{level}{levels \verb{[1 .. L]}}
-\item{alpha}{shared PIP}
-\item{mean}{univariate mean}
-\item{var}{univariate var}
-\item{z}{univariate z-score}
-\item{lfsr}{local false sign rate}
-\item{lodds}{log-odds ratio}
+In \code{cs}, each row is a (variant, trait, level):
+\item{variant}{variant index \verb{[1 .. p]}}
+\item{trait}{trait index \verb{[1 .. m]}}
+\item{level}{level index \verb{[1 .. L]}}
+\item{alpha}{probability that the level is this variant and acts on this
+trait}
+\item{gamma}{probability that the trait is affected, given the variant}
+\item{level.prob}{probability that the level carries an effect at all;
+filter on it to drop empty levels}
+\item{mean}{posterior mean of the effect, given the variant and the trait
+are affected}
+\item{sd}{posterior standard deviation, given the same}
+\item{lbf}{per-trait log Bayes factor}
+\item{z}{z-score on the partial residuals}
+\item{lfsr}{local false sign rate of the level on the trait}
 }
 \description{
 Estimate a multi-trait Sum of Single Effect regression model

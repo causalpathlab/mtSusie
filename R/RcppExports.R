@@ -21,39 +21,45 @@
 #' @param update_prior     update prior variance or not
 #'
 #'
-#' @return a list of mtSusie results
-#' \item{alpha}{Posterior probability of variant across `p x level`}
-#' \item{resid.var}{residual variance `level x traits`}
-#' \item{prior.var}{prior variance `1 x traits`}
-#' \item{alpha.p}{`p x level` probability that the effect is variable j;
-#'  each column sums to one minus the probability of no effect}
-#' \item{alpha.m}{`level x traits` probability that the effect acts on the
-#'  trait}
-#' \item{gamma}{a list of `p x m` probabilities that trait t is affected,
-#'  given variable j}
-#' \item{mu}{a list of `p x m` mean parameters}
-#' \item{var}{a list of `p x m` variance parameters}
-#' \item{lbf}{a list of `p x m` log-Bayes Factors}
-#' \item{z}{a list of `p x m` z-scores}
-#' \item{n}{number of samples}
-#' \item{m}{number of traits/outputs}
-#' \item{p}{number of variants}
-#' \item{L}{number of layers/levels}
+#' @return a list. The model entries describe the W x X effects; with
+#'   `K = ncol(W)`, level `K * (l - 1) + k` is the l-th effect of the
+#'   interaction with `W[, k]`.
+#' \item{alpha.p}{`p x L`: probability that level l is variant j; each column
+#'   sums to one minus the probability of no effect}
+#' \item{alpha.m}{`L x m`: probability that level l acts on trait t}
+#' \item{resid.var}{`1 x m`: residual variance per trait}
+#' \item{prior.var}{`1 x L`: prior variance of each level's effect}
+#' \item{trait.prior}{prior probability `q` that an effect acts on a trait}
+#' \item{null.prior}{prior probability that a level carries no effect}
+#' \item{n, m, p, L}{numbers of samples, traits, variants and levels}
+#' \item{gamma, mu, var, lbf, z}{only with full statistics: lists of `p x m`
+#'   matrices per level, the trait probabilities given the variant, the
+#'   posterior mean and variance given inclusion, the per-trait log Bayes
+#'   factors and the z-scores}
+#' \item{interaction}{`W` column of each W x X level}
+#' \item{cs.wx}{credible sets of the W x X effects, with an extra column
+#'   `interaction`}
+#' \item{cs.x}{credible sets of the X effects}
+#' \item{cs.w}{credible sets of the W effects}
+#' \item{score}{expected log-likelihood of the W x X effects at each iteration}
+#' \item{fitted}{`n x m` fitted values of the W x X effects}
+#' \item{residuals}{`n x m` residuals of Y after the W x X effects}
 #'
-#' \item{cs}{credible sets (use `data.table::setDT` to assemble)}
-#'
-#' In the `cs`, we have
-#' \item{variant}{variant indexes `[1 .. p]`}
-#' \item{trait}{trait indexes `[1 .. m]`}
-#' \item{level}{levels `[1 .. L]`}
-#' \item{alpha}{probability that the effect is variable j and acts on the
-#'  trait}
-#' \item{gamma}{probability that the trait is affected, given variable j}
-#' \item{mean}{univariate mean}
-#' \item{var}{univariate var}
-#' \item{z}{univariate z-score}
-#' \item{lfsr}{local false sign rate}
-#' \item{interaction}{interacting column index}
+#' In each credible-set table, a row is a (variant, trait, level):
+#' \item{variant}{variant index `[1 .. p]`}
+#' \item{trait}{trait index `[1 .. m]`}
+#' \item{level}{level index `[1 .. L]`}
+#' \item{alpha}{probability that the level is this variant and acts on this
+#'   trait}
+#' \item{gamma}{probability that the trait is affected, given the variant}
+#' \item{level.prob}{probability that the level carries an effect at all;
+#'   filter on it to drop empty levels}
+#' \item{mean}{posterior mean of the effect, given the variant and the trait
+#'   are affected}
+#' \item{sd}{posterior standard deviation, given the same}
+#' \item{lbf}{per-trait log Bayes factor}
+#' \item{z}{z-score on the partial residuals}
+#' \item{lfsr}{local false sign rate of the level on the trait}
 #'
 fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w = 1L, levels_per_x = 1L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, trait_prior = 0.5, null_prior = 0.5, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE) {
     .Call('_mtSusie_fit_mt_interaction_susie', PACKAGE = 'mtSusie', x, y, w, levels_per_wx, levels_per_w, levels_per_x, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior)
@@ -77,39 +83,41 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #' @param update_prior update prior variance or not
 #'
 #'
-#' @return a list of mtSusie results
-#' \item{alpha}{Posterior probability of variant across `p x level`}
-#' \item{resid.var}{residual variance `level x traits`}
-#' \item{prior.var}{prior variance `1 x traits`}
-#' \item{alpha.p}{`p x level` probability that the effect is variable j;
-#'  each column sums to one minus the probability of no effect}
-#' \item{alpha.m}{`level x traits` probability that the effect acts on the
-#'  trait}
-#' \item{gamma}{a list of `p x m` probabilities that trait t is affected,
-#'  given variable j}
-#' \item{trait.prior}{trait prior `q` at the end of fitting}
-#' \item{mu}{a list of `p x m` mean parameters}
-#' \item{var}{a list of `p x m` variance parameters}
-#' \item{lbf}{a list of `p x m` log-Bayes Factors}
-#' \item{z}{a list of `p x m` z-scores}
-#' \item{n}{number of samples}
-#' \item{m}{number of traits/outputs}
-#' \item{p}{number of variants}
-#' \item{L}{number of layers/levels}
+#' @return a list
+#' \item{alpha.p}{`p x L`: probability that level l is variant j; each column
+#'   sums to one minus the probability of no effect}
+#' \item{alpha.m}{`L x m`: probability that level l acts on trait t}
+#' \item{resid.var}{`1 x m`: residual variance per trait}
+#' \item{prior.var}{`1 x L`: prior variance of each level's effect}
+#' \item{trait.prior}{prior probability `q` that an effect acts on a trait
+#'   (estimated if requested)}
+#' \item{null.prior}{prior probability that a level carries no effect}
+#' \item{n, m, p, L}{numbers of samples, traits, variants and levels}
+#' \item{gamma, mu, var, lbf, z}{only with full statistics: lists of `p x m`
+#'   matrices per level, the trait probabilities given the variant, the
+#'   posterior mean and variance given inclusion, the per-trait log Bayes
+#'   factors and the z-scores}
+#' \item{cs}{credible sets (use `data.table::setDT` to assemble), described
+#'   below}
+#' \item{score}{expected log-likelihood at each iteration}
+#' \item{fitted}{`n x m` fitted values}
+#' \item{residuals}{`n x m` residuals}
 #'
-#' \item{cs}{credible sets (use `data.table::setDT` to assemble)}
-#'
-#' In the `cs`, we have
-#' \item{variant}{variant indexes `[1 .. p]`}
-#' \item{trait}{trait indexes `[1 .. m]`}
-#' \item{level}{levels `[1 .. L]`}
-#' \item{alpha}{probability that the effect is variable j and acts on the
-#'  trait}
-#' \item{gamma}{probability that the trait is affected, given variable j}
-#' \item{mean}{univariate mean}
-#' \item{var}{univariate var}
-#' \item{z}{univariate z-score}
-#' \item{lfsr}{local false sign rate}
+#' In `cs`, each row is a (variant, trait, level):
+#' \item{variant}{variant index `[1 .. p]`}
+#' \item{trait}{trait index `[1 .. m]`}
+#' \item{level}{level index `[1 .. L]`}
+#' \item{alpha}{probability that the level is this variant and acts on this
+#'   trait}
+#' \item{gamma}{probability that the trait is affected, given the variant}
+#' \item{level.prob}{probability that the level carries an effect at all;
+#'   filter on it to drop empty levels}
+#' \item{mean}{posterior mean of the effect, given the variant and the trait
+#'   are affected}
+#' \item{sd}{posterior standard deviation, given the same}
+#' \item{lbf}{per-trait log Bayes factor}
+#' \item{z}{z-score on the partial residuals}
+#' \item{lfsr}{local false sign rate of the level on the trait}
 #'
 fit_mt_susie <- function(x, y, levels = 15L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, trait_prior = 0.5, null_prior = 0.5, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE, update_trait_prior = FALSE) {
     .Call('_mtSusie_fit_mt_susie', PACKAGE = 'mtSusie', x, y, levels, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior, update_trait_prior)

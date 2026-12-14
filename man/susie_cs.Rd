@@ -16,7 +16,8 @@ susie_cs(
   prior.var = 0.01,
   output.full.stat = FALSE,
   local.residual = FALSE,
-  update.prior = TRUE
+  update.prior = TRUE,
+  null.prior = 0
 )
 }
 \arguments{
@@ -36,43 +37,33 @@ susie_cs(
 
 \item{min.pip.cutoff}{min PIP to report (default: 1/p)}
 
-\item{prior.var}{prior level variance (default: 1e-2)}
+\item{prior.var}{prior level variance, one value shared by all traits, so standardize the columns of Y (default: 1e-2)}
 
 \item{output.full.stat}{output every bit of the results (default: FALSE)}
 
 \item{local.residual}{calculate residual variance locally (default: FALSE)}
 
 \item{update.prior}{update prior variance (default: TRUE)}
+
+\item{null.prior}{prior probability that a level carries no effect (default: 0, classic SuSiE)}
 }
 \value{
-a list of mtSusie estimates
-
-\item{alpha}{Posterior probability of variant across \verb{p x level}}
-\item{resid.var}{residual variance \verb{level x traits}}
-\item{prior.var}{prior variance \verb{1 x traits}}
-\item{log.odds}{log-odds ratio \verb{level x traits}}
-\item{mu}{a list of \verb{p x m} mean parameters}
-\item{var}{a list of \verb{p x m} variance parameters}
-\item{lbf}{a list of \verb{p x m} log-Bayes Factors}
-\item{z}{a list of \verb{p x m} z-scores}
-\item{n}{number of samples}
-\item{m}{number of traits/outputs}
-\item{p}{number of variants}
-\item{L}{number of layers/levels}
-\item{loglik}{log-likelihood trace}
-\item{cs}{credible sets (use \code{data.table::setDT} to assemble)}
-
-In the \code{cs}, we have
-\item{variants}{variant indexes \verb{[1 .. p]}}
-\item{traits}{trait indexes \verb{[1 .. m]}}
-\item{levels}{levels \verb{[1 .. L]}}
-\item{alpha}{shared PIP}
-\item{mean}{univariate mean}
-\item{var}{univariate var}
-\item{z}{univariate z-score}
-\item{lfsr}{local false sign rate}
-\item{lodds}{log-odds ratio}
-\item{interaction}{interacting column index (if W!=NULL)}
+the credible sets of univariate SuSiE fits, one per column of Y,
+concatenated (use \code{data.table::setDT} to assemble):
+\item{variant}{variant index \verb{[1 .. p]}}
+\item{trait}{column of Y the set was fitted to}
+\item{level}{level index \verb{[1 .. L]}}
+\item{alpha}{probability that the level is this variant and acts on this
+trait}
+\item{gamma}{probability that the trait is affected, given the variant}
+\item{level.prob}{probability that the level carries an effect at all;
+filter on it to drop empty levels}
+\item{mean}{posterior mean of the effect, given the variant and the trait
+are affected}
+\item{sd}{posterior standard deviation, given the same}
+\item{lbf}{per-trait log Bayes factor}
+\item{z}{z-score on the partial residuals}
+\item{lfsr}{local false sign rate of the level on the trait}
 }
 \description{
 Consolidate SuSiE credible sets across all output variables

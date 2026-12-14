@@ -103,6 +103,9 @@ mt_single_effect(const Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic> &lbf,
     log_bf.resize(p);
     alpha.resize(p);
     gamma.resize(p, m);
+    if (p == 0) {
+        return;
+    }
 
     for (Eigen::Index j = 0; j < p; ++j) {
         // gamma holds sp(x) until the last step

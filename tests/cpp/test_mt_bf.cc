@@ -293,6 +293,21 @@ test_zero_null_weight()
           alpha(0));
 }
 
+// no variables: empty outputs, no read past the end
+static void
+test_no_variables()
+{
+    MatF lbf(0, 3);
+    VecF log_bf, alpha;
+    MatF gamma;
+    mt_single_effect(lbf, 0.5f, 0.5f, log_bf, alpha, gamma);
+    CHECK(log_bf.size() == 0 && alpha.size() == 0 && gamma.rows() == 0,
+          "sizes %ld %ld %ld",
+          static_cast<long>(log_bf.size()),
+          static_cast<long>(alpha.size()),
+          static_cast<long>(gamma.rows()));
+}
+
 int
 main()
 {
@@ -303,6 +318,7 @@ main()
     test_null_weight();
     test_trait_prior_mstep();
     test_zero_null_weight();
+    test_no_variables();
     if (n_fail > 0) {
         std::fprintf(stderr, "%d check(s) failed\n", n_fail);
         return 1;

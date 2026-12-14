@@ -117,15 +117,15 @@ model_residuals(const shared_regression_t &model,
     return Y - model.fitted_nm;
 }
 
-// sigma2[t] <- (1 - rate) sigma2[t] + rate * mean_i (y[i,t] - fitted[i,t])^2
+// sigma2[t] <- (1 - rate) sigma2[t] + rate * mean_i resid[i,t]^2
 template <typename Derived>
 void
 calibrate_residual_variance(shared_regression_t &model,
-                            const Eigen::MatrixBase<Derived> &Y,
+                            const Eigen::MatrixBase<Derived> &resid,
                             const Scalar update_rate = .1)
 {
     shared_regression_t::RowVec mse_m(model.m);
-    colsum_safe((Y - model.fitted_nm).array().square().matrix(), mse_m);
+    colsum_safe(resid.array().square().matrix(), mse_m);
     mse_m /= static_cast<Scalar>(model.n);
     model.residvar_m =
         model.residvar_m * (1 - update_rate) + mse_m * update_rate;
@@ -222,7 +222,7 @@ update_shared_regression(shared_regression_t &model,
     }
 
     if (!local_residual) {
-        calibrate_residual_variance(model, Y);
+        calibrate_residual_variance(model, Y - model.fitted_nm);
     }
 
     if (do_update_trait_prior) {
