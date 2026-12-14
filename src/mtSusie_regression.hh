@@ -131,22 +131,27 @@ calibrate_residual_variance(shared_regression_t &model,
         model.residvar_m * (1 - update_rate) + mse_m * update_rate;
 }
 
-// lfsr[l,t] = 1 - sum_j alpha[j] gamma[j,t] max(P(b > 0), P(b < 0))
+// Local false sign rate of effect l on trait t,
+// lfsr = min(P(b >= 0), P(b <= 0)) = 1 - max(P(b > 0), P(b < 0)),
+// with P(b > 0) = sum_j alpha[j] gamma[j,t] P(b > 0 | I = j, trait affected)
+// and the remaining mass on b = 0.
 inline void
 calibrate_lfsr(shared_regression_t &model, const Scalar v0 = 1e-16)
 {
-    auto max_pnorm = [](const Scalar mu, const Scalar v) -> Scalar {
-        const Scalar pr = R::pnorm(0, mu, std::sqrt(v), true, false);
-        return std::max(pr, static_cast<Scalar>(1 - pr));
+    auto prob_pos = [](const Scalar mu, const Scalar v) -> Scalar {
+        return R::pnorm(0, mu, std::sqrt(v), false, false);
     };
     for (Index l = 0; l < model.lvl; ++l) {
         const effect_level_t &e = model.effects.at(l);
-        const Mat sign_pm =
-            e.mean.binaryExpr((e.var.array() + v0).matrix(), max_pnorm)
-                .cwiseProduct(e.gamma);
-        model.lfsr_lm.row(l) =
-            (1 - (sign_pm.transpose() * model.shared_pip_pl.col(l)).array())
-                .transpose();
+        const Mat pos_pm =
+            e.mean.binaryExpr((e.var.array() + v0).matrix(), prob_pos);
+        // P(b > 0) and P(b < 0); shared_pip_lm holds sum_j alpha gamma
+        const shared_regression_t::RowVec pos_t =
+            model.shared_pip_pl.col(l).transpose() *
+            e.gamma.cwiseProduct(pos_pm);
+        const shared_regression_t::RowVec neg_t =
+            model.shared_pip_lm.row(l) - pos_t;
+        model.lfsr_lm.row(l) = 1 - pos_t.array().max(neg_t.array());
     }
 }
 

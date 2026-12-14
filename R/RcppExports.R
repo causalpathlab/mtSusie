@@ -59,7 +59,11 @@
 #' \item{sd}{posterior standard deviation, given the same}
 #' \item{lbf}{per-trait log Bayes factor}
 #' \item{z}{z-score on the partial residuals}
-#' \item{lfsr}{local false sign rate of the level on the trait}
+#' \item{lfsr}{local false sign rate of the level's effect on the trait,
+#'   pooled over the variants in the set; signs are compared across
+#'   variants, so they must share an allele coding, and variants in
+#'   negative LD split the sign and raise lfsr even for a clear effect
+#'   (see `mean` for each variant's sign)}
 #'
 fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w = 1L, levels_per_x = 1L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, trait_prior = 0.5, null_prior = 0.5, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE) {
     .Call('_mtSusie_fit_mt_interaction_susie', PACKAGE = 'mtSusie', x, y, w, levels_per_wx, levels_per_w, levels_per_x, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior)
@@ -117,7 +121,11 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #' \item{sd}{posterior standard deviation, given the same}
 #' \item{lbf}{per-trait log Bayes factor}
 #' \item{z}{z-score on the partial residuals}
-#' \item{lfsr}{local false sign rate of the level on the trait}
+#' \item{lfsr}{local false sign rate of the level's effect on the trait,
+#'   pooled over the variants in the set; signs are compared across
+#'   variants, so they must share an allele coding, and variants in
+#'   negative LD split the sign and raise lfsr even for a clear effect
+#'   (see `mean` for each variant's sign)}
 #'
 fit_mt_susie <- function(x, y, levels = 15L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, trait_prior = 0.5, null_prior = 0.5, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE, update_trait_prior = FALSE) {
     .Call('_mtSusie_fit_mt_susie', PACKAGE = 'mtSusie', x, y, levels, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior, update_trait_prior)

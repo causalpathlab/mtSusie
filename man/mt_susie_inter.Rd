@@ -98,7 +98,11 @@ are affected}
 \item{sd}{posterior standard deviation, given the same}
 \item{lbf}{per-trait log Bayes factor}
 \item{z}{z-score on the partial residuals}
-\item{lfsr}{local false sign rate of the level on the trait}
+\item{lfsr}{local false sign rate of the level's effect on the trait,
+pooled over the variants in the set; signs are compared across
+variants, so they must share an allele coding, and variants in
+negative LD split the sign and raise lfsr even for a clear effect
+(see \code{mean} for each variant's sign)}
 }
 \description{
 Fit multi-trait SuSiE with interaction effects

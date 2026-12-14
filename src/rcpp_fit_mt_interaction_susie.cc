@@ -58,7 +58,11 @@
 //' \item{sd}{posterior standard deviation, given the same}
 //' \item{lbf}{per-trait log Bayes factor}
 //' \item{z}{z-score on the partial residuals}
-//' \item{lfsr}{local false sign rate of the level on the trait}
+//' \item{lfsr}{local false sign rate of the level's effect on the trait,
+//'   pooled over the variants in the set; signs are compared across
+//'   variants, so they must share an allele coding, and variants in
+//'   negative LD split the sign and raise lfsr even for a clear effect
+//'   (see `mean` for each variant's sign)}
 //'
 // [[Rcpp::export]]
 Rcpp::List
@@ -89,7 +93,8 @@ fit_mt_interaction_susie(const Rcpp::NumericMatrix x,
     const Mat yy = Rcpp::as<Mat>(y);
     ASSERT_RETL(ww.rows() == xx.rows(),
                 "w and x have different numbers of rows");
-    ASSERT_RETL(xx.cols() > 0 && ww.cols() > 0, "x and w need columns");
+    ASSERT_RETL(xx.cols() > 0 && ww.cols() > 0 && yy.cols() > 0,
+                "x, w and y need columns");
     ASSERT_RETL(yy.rows() == xx.rows(),
                 "y and x have different numbers of rows");
 
