@@ -106,6 +106,7 @@ susie_cs <- function(X, Y, L = 5,
 #' @param update.trait.prior estimate trait.prior by empirical Bayes (default: FALSE)
 #' @param output.full.stat output every bit of the results (default: FALSE)
 #' @param local.residual calculate residual variance locally (default: FALSE)
+#' @param verbose log the fit's progress (default: TRUE)
 #'
 #' @return a list
 #' \item{alpha.p}{`p x L`: probability that level l is variant j; each column
@@ -165,9 +166,10 @@ mt_susie <- function(X, Y, L=5,
                      update.prior = TRUE,
                      trait.prior = 0.5,
                      null.prior = 0.5,
-                     update.trait.prior = FALSE) {
+                     update.trait.prior = FALSE,
+                     verbose = TRUE) {
 
-    message("Fitting mtSusie ...")
+    if (verbose) message("Fitting mtSusie ...")
 
     ret <- fit_mt_susie(X, Y, levels=L,
                         max_iter = max.iter,
@@ -181,9 +183,10 @@ mt_susie <- function(X, Y, L=5,
                         update_prior = update.prior,
                         trait_prior = trait.prior,
                         null_prior = null.prior,
-                        update_trait_prior = update.trait.prior)
+                        update_trait_prior = update.trait.prior,
+                        verbose = verbose)
 
-    message("Done")
+    if (verbose) message("Done")
     return(ret)
 }
 

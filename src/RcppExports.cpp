@@ -39,8 +39,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // fit_mt_susie
-Rcpp::List fit_mt_susie(const Rcpp::NumericMatrix x, const Rcpp::NumericMatrix y, const std::size_t levels, const std::size_t max_iter, const std::size_t min_iter, const double coverage, const double tol, const double prior_var, const double trait_prior, const double null_prior, Rcpp::Nullable<double> min_pip_cutoff, const bool full_stat, const bool local_residual, const bool update_prior, const bool update_trait_prior);
-RcppExport SEXP _mtSusie_fit_mt_susie(SEXP xSEXP, SEXP ySEXP, SEXP levelsSEXP, SEXP max_iterSEXP, SEXP min_iterSEXP, SEXP coverageSEXP, SEXP tolSEXP, SEXP prior_varSEXP, SEXP trait_priorSEXP, SEXP null_priorSEXP, SEXP min_pip_cutoffSEXP, SEXP full_statSEXP, SEXP local_residualSEXP, SEXP update_priorSEXP, SEXP update_trait_priorSEXP) {
+Rcpp::List fit_mt_susie(const Rcpp::NumericMatrix x, const Rcpp::NumericMatrix y, const std::size_t levels, const std::size_t max_iter, const std::size_t min_iter, const double coverage, const double tol, const double prior_var, const double trait_prior, const double null_prior, Rcpp::Nullable<double> min_pip_cutoff, const bool full_stat, const bool local_residual, const bool update_prior, const bool update_trait_prior, const bool verbose);
+RcppExport SEXP _mtSusie_fit_mt_susie(SEXP xSEXP, SEXP ySEXP, SEXP levelsSEXP, SEXP max_iterSEXP, SEXP min_iterSEXP, SEXP coverageSEXP, SEXP tolSEXP, SEXP prior_varSEXP, SEXP trait_priorSEXP, SEXP null_priorSEXP, SEXP min_pip_cutoffSEXP, SEXP full_statSEXP, SEXP local_residualSEXP, SEXP update_priorSEXP, SEXP update_trait_priorSEXP, SEXP verboseSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -59,14 +59,15 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const bool >::type local_residual(local_residualSEXP);
     Rcpp::traits::input_parameter< const bool >::type update_prior(update_priorSEXP);
     Rcpp::traits::input_parameter< const bool >::type update_trait_prior(update_trait_priorSEXP);
-    rcpp_result_gen = Rcpp::wrap(fit_mt_susie(x, y, levels, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior, update_trait_prior));
+    Rcpp::traits::input_parameter< const bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(fit_mt_susie(x, y, levels, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior, update_trait_prior, verbose));
     return rcpp_result_gen;
 END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
     {"_mtSusie_fit_mt_interaction_susie", (DL_FUNC) &_mtSusie_fit_mt_interaction_susie, 17},
-    {"_mtSusie_fit_mt_susie", (DL_FUNC) &_mtSusie_fit_mt_susie, 15},
+    {"_mtSusie_fit_mt_susie", (DL_FUNC) &_mtSusie_fit_mt_susie, 16},
     {NULL, NULL, 0}
 };
 

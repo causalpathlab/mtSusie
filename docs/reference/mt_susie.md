@@ -20,7 +20,8 @@ mt_susie(
   update.prior = TRUE,
   trait.prior = 0.5,
   null.prior = 0.5,
-  update.trait.prior = FALSE
+  update.trait.prior = FALSE,
+  verbose = TRUE
 )
 ```
 
@@ -89,6 +90,10 @@ mt_susie(
 - update.trait.prior:
 
   estimate trait.prior by empirical Bayes (default: FALSE)
+
+- verbose:
+
+  log the fit's progress (default: TRUE)
 
 ## Value
 

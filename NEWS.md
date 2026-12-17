@@ -1,3 +1,17 @@
+# mtSusie 0.2.1
+
+* `colocalization_guided_susie()` fits single-trait and multi-trait SuSiE
+  and reports each trait from one of them: from the multi-trait fit when
+  one of the trait's single-trait credible sets colocalizes with another
+  trait's, from the single-trait fit otherwise. It returns both sets of
+  posterior inclusion probabilities, the fit chosen for each trait, and the
+  log Bayes factor of a shared against distinct causal variants for each
+  pair of credible sets. Neither fit changes.
+* Interrupting a fit now gives an R warning that the returned fit is
+  unfinished, instead of a log message.
+* `mt_susie()` and `fit_mt_susie()` gain `verbose`; `FALSE` turns off the
+  log.
+
 # mtSusie 0.2.0
 
 ## Model

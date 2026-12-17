@@ -31,7 +31,11 @@ user_interrupted(const Index iter)
     try {
         Rcpp::checkUserInterrupt();
     } catch (Rcpp::internal::InterruptedException &e) {
-        WLOG("Interruption by the user at t=" << iter);
+        // through R, so that a warning turned into an error unwinds the stack
+        const Rcpp::Function warning("warning", R_BaseEnv);
+        warning("interrupted at iteration " + std::to_string(iter + 1) +
+                    ": the fit is unfinished",
+                Rcpp::_["call."] = false);
         return true;
     }
     return false;

@@ -19,7 +19,8 @@ mt_susie(
   update.prior = TRUE,
   trait.prior = 0.5,
   null.prior = 0.5,
-  update.trait.prior = FALSE
+  update.trait.prior = FALSE,
+  verbose = TRUE
 )
 }
 \arguments{
@@ -56,6 +57,8 @@ Bayes; a level whose best prior variance is 0 has no effect: its
 \item{null.prior}{prior probability that an effect is absent (default: 0.5)}
 
 \item{update.trait.prior}{estimate trait.prior by empirical Bayes (default: FALSE)}
+
+\item{verbose}{log the fit's progress (default: TRUE)}
 }
 \value{
 a list

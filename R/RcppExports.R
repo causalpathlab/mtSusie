@@ -89,6 +89,7 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #' @param local_residual locally calculate residuals
 #' @param update_prior choose each level's prior variance by
 #'   empirical Bayes; 0 means the level has no effect
+#' @param verbose log every iteration
 #'
 #'
 #' @return a list
@@ -132,7 +133,7 @@ fit_mt_interaction_susie <- function(x, y, w, levels_per_wx = 5L, levels_per_w =
 #'   negative LD split the sign and raise lfsr even for a clear effect
 #'   (see `mean` for each variant's sign)}
 #'
-fit_mt_susie <- function(x, y, levels = 15L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, trait_prior = 0.5, null_prior = 0.5, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE, update_trait_prior = FALSE) {
-    .Call('_mtSusie_fit_mt_susie', PACKAGE = 'mtSusie', x, y, levels, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior, update_trait_prior)
+fit_mt_susie <- function(x, y, levels = 15L, max_iter = 100L, min_iter = 1L, coverage = .9, tol = 1e-4, prior_var = 0.1, trait_prior = 0.5, null_prior = 0.5, min_pip_cutoff = NULL, full_stat = TRUE, local_residual = FALSE, update_prior = FALSE, update_trait_prior = FALSE, verbose = TRUE) {
+    .Call('_mtSusie_fit_mt_susie', PACKAGE = 'mtSusie', x, y, levels, max_iter, min_iter, coverage, tol, prior_var, trait_prior, null_prior, min_pip_cutoff, full_stat, local_residual, update_prior, update_trait_prior, verbose)
 }
 
