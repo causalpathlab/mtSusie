@@ -68,12 +68,18 @@ for (x in list(a, b, c, null, one)) {
               all(x$cs$fit == x$selected.fit[x$cs$trait]))
 }
 
+## Two fits' PIPs agree to within 1e-3. The limit is absolute, because
+## all.equal() is relative to the PIPs that differ, which can all be near zero.
+same_pip <- function(x, y) {
+    identical(dim(x), dim(y)) && max(abs(x - y)) < 1e-3
+}
+
 ## 6. Reordering the traits only reorders the answer
 d <- simulate(mixed)
 perm <- c(3, 1, 2)
 e <- colocalization_guided_susie(d$X, d$Y[, perm], L = 3)
 stopifnot(identical(e$selected.fit, c$selected.fit[perm]),
-          all.equal(e$pip, c$pip[, perm], tolerance = 1e-3))
+          same_pip(e$pip, c$pip[, perm]))
 
 ## 7. Credible sets: a set needs evidence of an effect, and correlated variants
 credible_sets <- function(alpha, lbf, X) {
@@ -103,7 +109,7 @@ stopifnot(sum(moved) <= 1)
 d <- simulate(specific)
 h <- colocalization_guided_susie(d$X + 2, d$Y + 3, L = 3)
 stopifnot(identical(h$selected.fit, b$selected.fit),
-          all.equal(h$pip, b$pip, tolerance = 1e-3))
+          same_pip(h$pip, b$pip))
 
 ## 10. Probabilities never exceed one, despite single-precision rounding
 top <- sapply(c(40, 53, 85, 201, 309, 328), function(seed) {
@@ -142,7 +148,7 @@ d <- simulate(mixed)
 unit <- c(1e-3, 1, 1e4)
 g <- colocalization_guided_susie(d$X, sweep(d$Y, 2, unit, "*"), L = 3)
 stopifnot(identical(g$selected.fit, c$selected.fit),
-          all.equal(g$pip, c$pip, tolerance = 1e-3),
+          same_pip(g$pip, c$pip),
           all.equal(g$cs$mean / unit[g$cs$trait], c$cs$mean, tolerance = 1e-3),
           all.equal(g$cs$sd / unit[g$cs$trait], c$cs$sd, tolerance = 1e-3))
 
