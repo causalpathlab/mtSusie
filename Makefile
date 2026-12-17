@@ -31,3 +31,10 @@ EIGEN_INC := $(shell Rscript -e 'cat(system.file("include", package="RcppEigen")
 test-cpp: tests/cpp/test_mt_bf.cc src/mtSusie_mt_bf.hh
 	$(CXX) -std=c++14 -O2 -Wall -Wextra -isystem $(EIGEN_INC) $< -o tests/cpp/test_mt_bf
 	./tests/cpp/test_mt_bf
+
+# fails if RcppExports or man/ differ from what the sources generate; needs the
+# package installed, and prints the files to commit
+check-generated:
+	Rscript -e 'Rcpp::compileAttributes()' -e 'roxygen2::roxygenise(load_code = "installed")'
+	git status --porcelain -- R src man
+	test -z "$$(git status --porcelain -- R src man)"
