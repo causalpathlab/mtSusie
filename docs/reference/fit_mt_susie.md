@@ -20,7 +20,8 @@ fit_mt_susie(
   full_stat = TRUE,
   local_residual = FALSE,
   update_prior = FALSE,
-  update_trait_prior = FALSE
+  update_trait_prior = FALSE,
+  verbose = TRUE
 )
 ```
 
@@ -82,6 +83,10 @@ fit_mt_susie(
 - update_trait_prior:
 
   estimate `q` by empirical Bayes
+
+- verbose:
+
+  log every iteration
 
 ## Value
 

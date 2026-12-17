@@ -19,7 +19,8 @@ fit_mt_susie(
   full_stat = TRUE,
   local_residual = FALSE,
   update_prior = FALSE,
-  update_trait_prior = FALSE
+  update_trait_prior = FALSE,
+  verbose = TRUE
 )
 }
 \arguments{
@@ -51,6 +52,8 @@ fit_mt_susie(
 empirical Bayes; 0 means the level has no effect}
 
 \item{update_trait_prior}{estimate \code{q} by empirical Bayes}
+
+\item{verbose}{log every iteration}
 }
 \value{
 a list

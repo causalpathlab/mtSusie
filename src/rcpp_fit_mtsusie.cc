@@ -17,6 +17,7 @@
 //' @param local_residual locally calculate residuals
 //' @param update_prior choose each level's prior variance by
 //'   empirical Bayes; 0 means the level has no effect
+//' @param verbose log every iteration
 //'
 //'
 //' @return a list
@@ -76,7 +77,8 @@ fit_mt_susie(const Rcpp::NumericMatrix x,
              const bool full_stat = true,
              const bool local_residual = false,
              const bool update_prior = false,
-             const bool update_trait_prior = false)
+             const bool update_trait_prior = false,
+             const bool verbose = true)
 {
     ASSERT_RETL(valid_priors(trait_prior, null_prior),
                 "need 0 < trait_prior < 1 and 0 <= null_prior < 1");
@@ -108,10 +110,14 @@ fit_mt_susie(const Rcpp::NumericMatrix x,
                                                     update_prior,
                                                     update_trait_prior));
         if (has_converged(score, iter, min_iter, tol)) {
-            TLOG("Converged at " << iter << ", " << score.back());
+            if (verbose) {
+                TLOG("Converged at " << iter << ", " << score.back());
+            }
             break;
         }
-        TLOG("mtSusie [" << iter << "] " << score.back());
+        if (verbose) {
+            TLOG("mtSusie [" << iter << "] " << score.back());
+        }
         if (user_interrupted(iter)) {
             break;
         }
@@ -126,6 +132,8 @@ fit_mt_susie(const Rcpp::NumericMatrix x,
     ret["fitted"] = model.fitted_nm;
     ret["residuals"] = model_residuals(model, yy);
 
-    TLOG("Done");
+    if (verbose) {
+        TLOG("Done");
+    }
     return ret;
 }
